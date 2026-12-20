@@ -72,6 +72,74 @@ The artwork was generated with ImageGen and resampled to the listed delivery dim
 - [Kerala Backwaters, India](india/kerala-backwaters.jpg)
 - [Meghalaya, India](india/meghalaya.jpg)
 
+## World travel collection · 50 wallpapers
+
+These people-free architectural and landscape illustrations are delivered as 3840 × 3840 square JPEG masters. ImageGen outputs were enlarged with Lanczos resampling and light sharpening; these are upscaled delivery dimensions, not native 4K detail.
+
+The Future Cities collection mixes contemporary Chinese skylines with imagined near-future districts in Chengdu and Xi’an. The landmark artwork is illustrative rather than a documentary architectural record; human-shaped statues and figurative carvings have been omitted.
+
+### Future cities · 10 wallpapers
+
+- [Chongqing River Lights](future-cities/chongqing-river-lights.jpg)
+- [Shanghai Pudong Dawn](future-cities/shanghai-pudong-dawn.jpg)
+- [Shenzhen Bay Tomorrow](future-cities/shenzhen-bay-tomorrow.jpg)
+- [Guangzhou Pearl River](future-cities/guangzhou-pearl-river.jpg)
+- [Chengdu Tianfu Gardens](future-cities/chengdu-tianfu-gardens.jpg)
+- [Hangzhou Qianjiang Moon](future-cities/hangzhou-qianjiang-moon.jpg)
+- [Suzhou Jinji Lake](future-cities/suzhou-jinji-lake.jpg)
+- [Wuhan River Confluence](future-cities/wuhan-river-confluence.jpg)
+- [Xi’an Future Gateway](future-cities/xian-future-gateway.jpg)
+- [Qingdao Coastal Skyline](future-cities/qingdao-coastal-skyline.jpg)
+
+### World cities · 10 wallpapers
+
+- [Hong Kong Victoria Harbour](world-cities/hong-kong-victoria-harbour.jpg)
+- [Kuala Lumpur Rain](world-cities/kuala-lumpur-rain.jpg)
+- [Taipei Mountain Dawn](world-cities/taipei-mountain-dawn.jpg)
+- [Busan Haeundae Night](world-cities/busan-haeundae-night.jpg)
+- [Osaka Castle Spring](world-cities/osaka-castle-spring.jpg)
+- [Kyoto Higashiyama Rain](world-cities/kyoto-higashiyama-rain.jpg)
+- [Lisbon Tagus Sunset](world-cities/lisbon-tagus-sunset.jpg)
+- [Prague Vltava Mist](world-cities/prague-vltava-mist.jpg)
+- [Budapest Danube Blue](world-cities/budapest-danube-blue.jpg)
+- [Vancouver Harbour Mountains](world-cities/vancouver-harbour-mountains.jpg)
+
+### Historic sites · 14 wallpapers
+
+- [Petra Rose Canyon](historic-sites/petra-rose-canyon.jpg)
+- [Machu Picchu Clouds](historic-sites/machu-picchu-clouds.jpg)
+- [Angkor Wat Reflections](historic-sites/angkor-wat-reflections.jpg)
+- [Taj Mahal Morning](historic-sites/taj-mahal-morning.jpg)
+- [Alhambra Courtyard](historic-sites/alhambra-courtyard.jpg)
+- [Mont Saint Michel Tides](historic-sites/mont-saint-michel-tides.jpg)
+- [Neuschwanstein Alpine Fog](historic-sites/neuschwanstein-alpine-fog.jpg)
+- [Great Wall Autumn](historic-sites/great-wall-autumn.jpg)
+- [Himeji Castle Snow](historic-sites/himeji-castle-snow.jpg)
+- [Bukhara Poi Kalyan](historic-sites/bukhara-poi-kalyan.jpg)
+- [Samarkand Registan](historic-sites/samarkand-registan.jpg)
+- [Giza Pyramids Dusk](historic-sites/giza-pyramids-dusk.jpg)
+- [Borobudur Dawn](historic-sites/borobudur-dawn.jpg)
+- [Edinburgh Castle Fog](historic-sites/edinburgh-castle-fog.jpg)
+
+### Scenic places · 16 wallpapers
+
+- [Santorini Blue Domes](scenic-places/santorini-blue-domes.jpg)
+- [Amalfi Coast Sunrise](scenic-places/amalfi-coast-sunrise.jpg)
+- [Hallstatt Lake Mist](scenic-places/hallstatt-lake-mist.jpg)
+- [Lake Bled Island](scenic-places/lake-bled-island.jpg)
+- [Cappadocia Stone Valleys](scenic-places/cappadocia-stone-valleys.jpg)
+- [Zhangjiajie Floating Peaks](scenic-places/zhangjiajie-floating-peaks.jpg)
+- [Huangshan Sea Of Clouds](scenic-places/huangshan-sea-of-clouds.jpg)
+- [Guilin Li River](scenic-places/guilin-li-river.jpg)
+- [Jiuzhaigou Turquoise Lake](scenic-places/jiuzhaigou-turquoise-lake.jpg)
+- [Ha Long Bay Mist](scenic-places/ha-long-bay-mist.jpg)
+- [Banff Moraine Lake](scenic-places/banff-moraine-lake.jpg)
+- [Patagonia Torres Del Paine](scenic-places/patagonia-torres-del-paine.jpg)
+- [Lofoten Red Cabins](scenic-places/lofoten-red-cabins.jpg)
+- [Milford Sound Rain](scenic-places/milford-sound-rain.jpg)
+- [Iguazu Waterfalls](scenic-places/iguazu-waterfalls.jpg)
+- [Namib Sossusvlei](scenic-places/namib-sossusvlei.jpg)
+
 ## Adding wallpapers and categories
 
 AniHome reads this folder straight from AniProject's `main` branch every time its Wallpaper screen opens. Pushing to GitHub is all it takes: there is no catalog to update and no app release needed.
