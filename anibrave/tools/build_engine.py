@@ -74,14 +74,15 @@ def main():
  run('javac','-cp',cp,'-d',compiled,BASE/'tools/MergeDex.java')
  smali_cp=os.pathsep.join(str(jars/n) for n in ['smali.jar','dexlib2.jar','smali-util.jar','guava.jar','antlr-runtime.jar','antlr.jar','jcommander.jar'])
  run('java','-cp',smali_cp,'org.jf.smali.Main','assemble','--api','29','--output',compiled/'hooks.dex',compiled/'patches')
- dex=compiled/'dex';dex.mkdir(exist_ok=True);merge_cp=str(compiled)+os.pathsep+cp
+ dex=compiled/'dex';shutil.rmtree(dex,ignore_errors=True);dex.mkdir();merge_cp=str(compiled)+os.pathsep+cp
  for source in sorted((work/'resources').glob('classes*.dex')):
   command=['java','-Xmx2g','-cp',merge_cp,'MergeDex',source,dex/source.name]
   if source.name=='classes5.dex':command.append(compiled/'hooks.dex')
   run(*command)
- run('java','-Xmx2g','-cp',merge_cp,'MergeDex',compiled/'hooks.dex',dex/'classes7.dex')
- import shutil
- shutil.copyfile(compiled/'classes.dex',dex/'classes8.dex')
+ # Android stops at the first gap, so ours follow straight after however many files Brave ships.
+ count=len(list((work/'resources').glob('classes*.dex')))
+ run('java','-Xmx2g','-cp',merge_cp,'MergeDex',compiled/'hooks.dex',dex/f'classes{count+1}.dex')
+ shutil.copyfile(compiled/'classes.dex',dex/f'classes{count+2}.dex')
  run('java','-jar',jars/'apktool.jar','b',work/'resources','-o',compiled/'resources.apk','--jobs','4','-p',framework)
  run('python3',BASE/'tools/package.py')
  run(bt/'zipalign','-f','-P','16','4',compiled/'AniBrave-unsigned.apk',compiled/'aligned.apk')

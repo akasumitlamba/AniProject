@@ -9,16 +9,33 @@ import java.net.URL
  * AniHome's wallpaper collection: the image files under `banners/wallpapers/` in AniProject on
  * GitHub, listed anonymously. Downloads are kept on the device; nothing about the device is sent.
  */
-internal class WallpaperStore(context: Context) {
-    data class Item(val name: String, val file: String, val url: String, val size: Long, val sha: String, val group: String)
+internal class WallpaperStore(private val context: Context) {
+    data class Item(val name: String, val file: String, val url: String, val size: Long, val sha: String, val group: String,
+        /** Width ÷ height when already known, so the grid is laid out right before the picture is decoded. */
+        val aspect: Float = 1f)
 
     private val folder = File(context.filesDir, "wallpaper-store").apply { mkdirs() }
     private val listFile = File(folder, "tree.json")
 
-    /** The online list (one anonymous request); falls back to the last one saved when offline. */
+    /** Shapes of the wallpapers whose previews ship with the app, by git blob id. */
+    private val aspects: Map<String, Float> by lazy {
+        runCatching {
+            val tree = org.json.JSONObject(packedList().toString(Charsets.UTF_8)).getJSONArray("tree")
+            (0 until tree.length()).associate { tree.getJSONObject(it).let { row -> row.getString("sha") to row.getDouble("aspect").toFloat() } }
+        }.getOrDefault(emptyMap())
+    }
+    private fun packedList() = context.assets.open("previews/wallpapers/list.json").use { it.readBytes() }
+
+    /** The list already on the device: saved from the last visit, or the one shipped with the app. No network. */
+    fun saved(): List<Item> = runCatching { parse(listFile.readBytes()) }.getOrElse { runCatching { parse(packedList()) }.getOrDefault(emptyList()) }
+
+    /** The current online list (one anonymous request), saved for next time. */
     fun list(): List<Item> {
-        val bytes = runCatching { request(TREE_URL, 4 * 1024 * 1024).also { listFile.writeBytes(it) } }
-            .getOrElse { error -> if (listFile.isFile) listFile.readBytes() else throw error }
+        val bytes = request(TREE_URL, 4 * 1024 * 1024)
+        return parse(bytes).also { runCatching { listFile.writeBytes(bytes) } }
+    }
+
+    private fun parse(bytes: ByteArray): List<Item> {
         val tree = org.json.JSONObject(bytes.toString(Charsets.UTF_8)).getJSONArray("tree")
         val items = (0 until tree.length()).mapNotNull { i ->
             val row = tree.getJSONObject(i)
@@ -28,7 +45,7 @@ internal class WallpaperStore(context: Context) {
             val file = parts.last()
             if (parts.any { !it.matches(SAFE) } || !file.matches(IMAGE) || row.optLong("size") > IMAGE_LIMIT) return@mapNotNull null
             val group = if (parts.size > 1) parts.first() else ""
-            Item(title(file), file, RAW_BASE + path, row.optLong("size"), row.optString("sha"), group)
+            Item(title(file), file, RAW_BASE + path, row.optLong("size"), row.optString("sha"), group, aspects[row.optString("sha")] ?: 1f)
         }
         if (items.isEmpty()) throw NoSuchElementException("AniHome's wallpaper collection isn't available yet.")
         // Original review set first, then the rest by folder name.
@@ -47,9 +64,12 @@ internal class WallpaperStore(context: Context) {
 
     /**
      * A small preview (about 480 px), kept on the device: decoding a 4K original for every
-     * thumbnail made each visit slow. Built once from the downloaded picture.
+     * thumbnail made each visit slow. Most ship with the app; a wallpaper added since is
+     * built once from the downloaded picture.
      */
     fun thumbnail(item: Item): android.graphics.Bitmap? {
+        runCatching { context.assets.open("previews/wallpapers/${item.sha.take(12)}.webp").use { android.graphics.BitmapFactory.decodeStream(it) } }
+            .getOrNull()?.let { return it }
         val folder = File(this.folder, "thumbs").apply { mkdirs() }
         val cached = File(folder, "${item.sha.take(12).ifEmpty { "x" }}-${item.group}-${item.file.substringBeforeLast('.')}.webp")
         if (cached.isFile) android.graphics.BitmapFactory.decodeFile(cached.path)?.let { return it }
@@ -83,7 +103,7 @@ internal class WallpaperStore(context: Context) {
                 while (true) { val n = input.read(buffer); if (n < 0) break; require(out.size() + n <= limit) { "Wallpaper too large" }; out.write(buffer, 0, n) }
                 out.toByteArray()
             }
-        } finally { connection.disconnect() }
+        } catch (error: Exception) { connection.disconnect(); throw error } // Kept open after success for the next picture.
     }
 
     companion object {

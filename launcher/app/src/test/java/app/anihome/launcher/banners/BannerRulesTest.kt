@@ -38,4 +38,14 @@ class BannerRulesTest {
     @Test fun hashMatchesKnownSha256() {
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", BannerRules.hash("abc".toByteArray()))
     }
+    @Test fun fastNamesAndOrderMatchThePlainDefinition() {
+        fun plain(value: String) = value.lowercase(java.util.Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]"), "")
+        val names = listOf("Disney+ Hotstar", "Crunchyroll", "Pokémon TV", "アニメ 2", "9Now!", "", "İstanbul", "½ off", "K\u212A")
+        names.forEach { assertEquals(plain(it), BannerRules.normalizedName(it)) }
+        val entries = names.mapIndexed { i, n -> banner.copy(id = "e$i", name = n, packages = emptyList(), aliases = listOf("alias $i"), webHosts = listOf("www.e$i.com"), tabletPriority = i % 3) }
+        val expected = entries.sortedWith(compareByDescending<BannerEntry> { BannerRules.matchPriority(it, null, "Alias 4", "https://e7.com/x") }
+            .thenByDescending { it.tabletPriority }.thenBy { it.name })
+        assertEquals(expected, BannerRules.ordered(entries, null, "Alias 4", "https://e7.com/x"))
+        assertEquals("e7", expected.first().id)
+    }
 }

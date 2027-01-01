@@ -9,9 +9,9 @@ AniHome turns your Android tablet or phone into a clean wall of banners. AniBrav
 [![Android](https://img.shields.io/badge/Android-8%2B-34a853?logo=android&logoColor=white)](#install)
 [![License](https://img.shields.io/badge/license-MPL--2.0-0ea5e9)](LICENSE)
 
-[**Download AniHome**](https://github.com/akasumitlamba/AniProject/releases/latest/download/AniHome-Launcher-1.1.0-release.apk) &nbsp;·&nbsp;
-[**Download AniBrave**](https://github.com/akasumitlamba/AniProject/releases/latest/download/AniBrave-1.1.0-arm64-v8a.apk) &nbsp;·&nbsp;
-[Release notes](docs/releases/1.1.0.md) &nbsp;·&nbsp;
+[**Download AniHome**](https://github.com/akasumitlamba/AniProject/releases/latest/download/AniHome-Launcher-1.2.0-release.apk) &nbsp;·&nbsp;
+[**Download AniBrave**](https://github.com/akasumitlamba/AniProject/releases/latest/download/AniBrave-1.2.0-arm64-v8a.apk) &nbsp;·&nbsp;
+[Release notes](docs/releases/1.2.0.md) &nbsp;·&nbsp;
 [All releases](https://github.com/akasumitlamba/AniProject/releases)
 
 <br>
@@ -84,7 +84,7 @@ AniHome turns your Android tablet or phone into a clean wall of banners. AniBrav
 
 <img src="docs/screenshots/anibrave-vertical-tabs.png" alt="AniBrave with vertical tabs" width="100%">
 
-- The official **Brave 1.99.57** engine (Chromium 157) with AniBrave's own controls on top.
+- The official **Brave 1.101.68** engine (Chromium 159) with AniBrave's own controls on top.
 - **Playback speed** remembered per site, **desktop or mobile** site views, a streaming buffer and **vertical tabs**.
 - **Episode memory**: it remembers where you stopped and offers to continue, even on another site. History stays on your device.
 - **Fullscreen website shortcuts**: pin a site to Home and it opens like an app, without the address bar.

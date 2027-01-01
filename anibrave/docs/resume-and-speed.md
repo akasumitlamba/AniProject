@@ -42,7 +42,8 @@ uses native restoration and the local saved URL fallback, not a playback timesta
 - Revision checks discard stale frame updates after a newer choice. A pending site selection is
   protected from the recovery timer. Recovery is bounded per player/time window and re-arms on
   episode/source changes, rather than permanently giving up after several earlier retries.
-- The speed dialog includes a current native value even if it is between the predefined choices.
+- The speed panel is a slider from 0.25× to 4× (1× centred) that snaps to common speeds, with − and +
+  for exact 0.05 steps. Any value a site sets itself is shown as it is; changes apply immediately.
 
 `playback.js` runs in the isolated AniBrave world. `player.js` runs in the page world solely to
 reach that media element's native player API and guard unsupported clamps. Their messages contain

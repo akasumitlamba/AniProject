@@ -19,10 +19,16 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 internal object FirstRunSetup {
     private const val KEY = "first_run_setup_v1"
     private var showing: androidx.appcompat.app.AlertDialog? = null
+    /** The Home screen the card belongs to. Becoming the home app recreates Home; the card on
+     * the old screen goes with it, so the new screen must show it again. */
+    private var owner: java.lang.ref.WeakReference<AppCompatActivity>? = null
 
     fun maybeShow(activity: AppCompatActivity, isDefaultHome: () -> Boolean, makeDefault: () -> Unit) {
         val prefs = activity.getSharedPreferences("anihome", Context.MODE_PRIVATE)
-        if (prefs.getBoolean(KEY, false) || showing?.isShowing == true) return
+        if (prefs.getBoolean(KEY, false)) return
+        if (showing?.isShowing == true && owner?.get() === activity) return
+        // A card left over from a Home screen that's gone: forget it and show it here instead.
+        runCatching { showing?.dismiss() }; showing = null; owner = null
         if (isDefaultHome() && HomeNotifications.enabled(activity)) { prefs.edit().putBoolean(KEY, true).apply(); return }
         // Not marked done until both are granted or the user chooses Later: granting the home role
         // recreates Home, which used to close this card after the first permission for good.
@@ -64,7 +70,10 @@ internal object FirstRunSetup {
             if (isDefaultHome() && HomeNotifications.enabled(activity)) { prefs.edit().putBoolean(KEY, true).apply(); dialog.dismiss() }
         } }
         dialog.setOnDismissListener { if (showing === dialog) showing = null }
-        showing = dialog
+        showing = dialog; owner = java.lang.ref.WeakReference(activity)
+        activity.lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+            override fun onDestroy(o: androidx.lifecycle.LifecycleOwner) { if (showing === dialog) { runCatching { dialog.dismiss() }; showing = null; owner = null } }
+        })
         dialog.show()
     }
 }

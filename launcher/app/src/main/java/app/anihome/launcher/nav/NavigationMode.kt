@@ -38,6 +38,7 @@ internal object NavigationMode {
     fun setGestures(context: Context, on: Boolean): Boolean = runCatching {
         val resolver = context.contentResolver
         val services = enabledServices(context).filterNot { it == ours || it == edgeNavigation }.toMutableList()
+        AccessibilityKeeper.remember(context, ours, on)
         if (on) services += ours
         else Settings.Global.putInt(resolver, NavigationService.TCL_NAVIGATION, 0) // Buttons back at once.
         Settings.Secure.putString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, services.joinToString(":") { it.flattenToString() })

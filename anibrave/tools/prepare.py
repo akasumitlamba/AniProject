@@ -69,7 +69,7 @@ def activity(text):
 rewrite('org/chromium/chrome/browser/ChromeTabbedActivity.smali',activity)
 rewrite('org/chromium/content_public/browser/LoadUrlParams.smali',lambda text:inject(text,'public constructor <init>(ILjava/lang/String;)V','''    invoke-static/range {p2 .. p2}, Lapp/anibrave/AniRuntime;->blankNewTab(Ljava/lang/String;)Ljava/lang/String;
     move-result-object p2'''))
-rewrite('org/chromium/chrome/browser/customtabs/FullScreenCustomTabActivity.smali',lambda text:inject(bootstrap_shortcut_controls(remove_shortcut_close(text)),'public final P3()V','    invoke-static/range {p0 .. p0}, Lapp/anibrave/AniRuntime;->resume(Landroid/app/Activity;)V'))
+rewrite('org/chromium/chrome/browser/customtabs/FullScreenCustomTabActivity.smali',lambda text:inject(bootstrap_shortcut_controls(remove_shortcut_close(text),SYMBOLS['fullscreen.ready']),'public final '+SYMBOLS['fullscreen.ready']+'()V','    invoke-static/range {p0 .. p0}, Lapp/anibrave/AniRuntime;->resume(Landroid/app/Activity;)V'))
 
 # Preserve classes/component names; change install identity, permissions, provider authorities.
 manifest=RES/'AndroidManifest.xml'

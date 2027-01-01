@@ -1,11 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- AniHome mark: a peach ribbon folding over into its plum inner side, inside the adaptive-icon safe zone. -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- AniHome mark: two banners leaning together into an A that is also a roof, with a light on inside. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <!-- Plum inner side, behind the ribbon. -->
-    <path android:fillColor="#FF5B2142"
-        android:pathData="M54,48.8L81.5,35.9L81.5,80.4Q81.5,82.8 79.3,82L56,73.6Q54,72.9 54,70.8Z" />
-    <!-- Peach ribbon: up the left side, over the top, ending at the fold. -->
-    <path android:fillColor="#FFFFC99A"
-        android:pathData="M26.5,84.8L26.5,46.3C26.5,38.3 30.2,33.5 36.8,31.6L71.2,23C76.6,21.7 81.5,25.1 81.5,31.6L81.5,35.9L54,48.8L37.7,54L37.7,84.8Q37.7,86.6 35.9,86.6L28.3,86.6Q26.5,86.6 26.5,84.8Z" />
+    <path android:strokeWidth="15" android:strokeLineCap="round" android:pathData="M37.5,74.5L53.6,37.5">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="37" android:startY="78" android:endX="54" android:endY="36"
+                android:startColor="#FFFF8A5E" android:endColor="#FFC93A63" />
+        </aapt:attr>
+    </path>
+    <path android:strokeWidth="15" android:strokeLineCap="round" android:pathData="M54.4,37.5L70.5,74.5">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="54" android:startY="34" android:endX="71" android:endY="78"
+                android:startColor="#FFFFE1B0" android:endColor="#FFFFA45F" />
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#FFFFF6E6" android:pathData="M54,66.2a5,5 0,1 1,0 10a5,5 0,1 1,0 -10z" />
 </vector>

@@ -9,17 +9,29 @@ data class BannerEntry(val id: String, val name: String, val file: String, val p
     val category: String = "other", val tabletPriority: Int = 0)
 
 object BannerRules {
-    fun ordered(entries: List<BannerEntry>, packageName: String?, label: String, url: String?) = entries.sortedWith(
-        compareByDescending<BannerEntry> { matchPriority(it, packageName, label, url) }
-            .thenByDescending { it.tabletPriority }.thenBy { it.name })
-    fun normalizedName(value: String) = value.lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]"), "")
+    /** Each banner is matched once, not once per comparison: this runs while the store opens. */
+    fun ordered(entries: List<BannerEntry>, packageName: String?, label: String, url: String?): List<BannerEntry> {
+        val host = host(url); val name = normalizedName(label)
+        return entries.map { it to priority(it, packageName, name, host) }.sortedWith(
+            compareByDescending<Pair<BannerEntry, Int>> { it.second }
+                .thenByDescending { it.first.tabletPriority }.thenBy { it.first.name }).map { it.first }
+    }
+    private val notNamePart = Regex("[^\\p{L}\\p{N}]")
+    fun normalizedName(value: String): String {
+        val lower = value.lowercase(Locale.ROOT)
+        if (lower.any { it.code > 127 }) return lower.replace(notNamePart, "")
+        return lower.filter { it in 'a'..'z' || it in '0'..'9' }
+    }
+    private fun host(url: String?) = if (url == null) null
+        else runCatching { URI(url).host?.lowercase(Locale.ROOT)?.removePrefix("www.") }.getOrNull()
     fun safeFile(value: String) = Regex("images/[a-z0-9]+(?:-[a-z0-9]+)*\\.(?:png|webp)").matches(value)
-    fun matchPriority(entry: BannerEntry, packageName: String?, label: String, url: String?): Int {
+    fun matchPriority(entry: BannerEntry, packageName: String?, label: String, url: String?): Int =
+        priority(entry, packageName, normalizedName(label), host(url))
+    /** [name] already normalized, [host] already reduced to its bare form. */
+    private fun priority(entry: BannerEntry, packageName: String?, name: String, host: String?): Int {
         if (packageName != null && entry.packages.contains(packageName)) return 3
-        val host = runCatching { URI(url ?: "").host?.lowercase(Locale.ROOT)?.removePrefix("www.") }.getOrNull()
         if (host != null && entry.webHosts.any { it.lowercase(Locale.ROOT).removePrefix("www.") == host }) return 2
-        val name = normalizedName(label)
-        if (name.isNotEmpty() && (listOf(entry.name) + entry.aliases).any { normalizedName(it) == name }) return 1
+        if (name.isNotEmpty() && (normalizedName(entry.name) == name || entry.aliases.any { normalizedName(it) == name })) return 1
         return 0
     }
     fun matches(entry: BannerEntry, packageName: String?, label: String, url: String?) = matchPriority(entry, packageName, label, url) > 0
@@ -61,9 +73,10 @@ object SiteMatcher {
         return (listOf(words.joinToString("")) + words.reversed()).filter { it.isNotEmpty() }.distinct()
     }
 
+    private val titleBreak = Regex("\\s+[-–—|:·•]\\s+|\\s*[|·•]\\s*")
     /** Page-title segments, e.g. "JioHotstar - Watch TV Shows" → ["jiohotstar", "watchtvshows"]. */
     fun titleWords(label: String): List<String> =
-        label.split(Regex("\\s+[-–—|:·•]\\s+|\\s*[|·•]\\s*")).map(::normalize).filter { it.isNotEmpty() }.distinct()
+        label.split(titleBreak).map(::normalize).filter { it.isNotEmpty() }.distinct()
 
     private fun packageWord(pkg: String): String? = pkg.lowercase(Locale.ROOT).split('.').reversed()
         .map(::normalize).firstOrNull { it.length >= 4 && it !in genericSegments }
@@ -103,7 +116,7 @@ object SiteMatcher {
             if (found.size == 1) return found[0]
         }
         // 3b. A brand usually leads its segment ("Netflix India - Watch TV" → "netflix").
-        for (segment in label.split(Regex("\\s+[-–—|:·•]\\s+|\\s*[|·•]\\s*"))) {
+        for (segment in label.split(titleBreak)) {
             val first = normalize(segment.trim().split(Regex("\\s+")).firstOrNull().orEmpty())
             if (first.length < 5) continue
             val found = keyed.filter { (_, keys) -> first in keys }.map { it.first }

@@ -14,6 +14,7 @@ class HomeControlsService : AccessibilityService() {
     private var volume: VolumePanel? = null
     override fun onServiceConnected() {
         current = this
+        app.anihome.launcher.nav.AccessibilityKeeper.remember(this, app.anihome.launcher.nav.AccessibilityKeeper.CONTROLS, true)
         SystemBar.watch(application)
         overlay = SystemBarOverlay(this).also { it.refresh() }
         volume = VolumePanel(this).also { it.start() }
@@ -52,6 +53,10 @@ class HomeControlsService : AccessibilityService() {
             rotation?.close(); rotation = null
         }
     }
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        app.anihome.launcher.nav.AccessibilityKeeper.remember(this, app.anihome.launcher.nav.AccessibilityKeeper.CONTROLS, false)
+        return super.onUnbind(intent)
+    }
     override fun onDestroy() {
         runCatching { getSystemService(android.hardware.display.DisplayManager::class.java).unregisterDisplayListener(displays) }
         rotation?.close(); rotation = null
@@ -71,7 +76,25 @@ class HomeControlsService : AccessibilityService() {
         /** Keep-awake: a tiny overlay that asks Android to keep the screen on while it exists. */
         private var awakeView: android.view.View? = null
         val awake: Boolean get() = awakeView != null
-        fun setKeepAwake(on: Boolean): Boolean {
+        /** When keep-awake switches itself off (uptime millis), or 0 for "until turned off". */
+        var awakeUntil = 0L; private set
+        private val awakeHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        private val awakeTimeout = Runnable { setKeepAwake(false) }
+        /** Told whenever keep-awake turns on or off (including when its time runs out). */
+        val awakeListeners = mutableSetOf<() -> Unit>()
+        /** Minutes left, rounded up; null when on until turned off, or off. */
+        fun awakeMinutesLeft(): Int? = if (!awake || awakeUntil == 0L) null
+            else ((awakeUntil - android.os.SystemClock.uptimeMillis() + 59_999) / 60_000).toInt().coerceAtLeast(1)
+        /** Keeps the screen on for [minutes] (0 = until turned off). */
+        fun setKeepAwake(on: Boolean, minutes: Int = 0): Boolean {
+            val ok = applyKeepAwake(on)
+            awakeHandler.removeCallbacks(awakeTimeout)
+            awakeUntil = if (ok && on && minutes > 0) android.os.SystemClock.uptimeMillis() + minutes * 60_000L else 0L
+            if (awakeUntil > 0) awakeHandler.postAtTime(awakeTimeout, awakeUntil)
+            awakeListeners.toList().forEach { it() }
+            return ok
+        }
+        private fun applyKeepAwake(on: Boolean): Boolean {
             val service = current ?: return false
             val windows = service.getSystemService(android.view.WindowManager::class.java)
             if (!on) { awakeView?.let { runCatching { windows.removeView(it) } }; awakeView = null; return true }

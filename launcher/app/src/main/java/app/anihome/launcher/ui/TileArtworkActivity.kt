@@ -37,7 +37,6 @@ import java.io.File
 class TileArtworkActivity : AppCompatActivity() {
     private lateinit var crop: TileCropView
     private lateinit var save: Button
-    private lateinit var choose: Button
     private var tileId = -1L
     private var selectedUri: Uri? = null
     private var imageRequest = 0
@@ -49,33 +48,34 @@ class TileArtworkActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         tileId = intent.getLongExtra(EXTRA_ID, -1)
         val tile = TileStore(this).byId(tileId) ?: run { finish(); return }
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(MaterialUi.SURFACE)
-            setPadding(dp(20), dp(16), dp(20), dp(16))
-        }
+        lifecycleScope.launch { BannerStoreDialog.prepare(this@TileArtworkActivity, tile) }
+        val wide = resources.displayMetrics.widthPixels / resources.displayMetrics.density >= 700
+        val root = LinearLayout(this).apply { orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL; setBackgroundColor(Marquee.INK) }
         val toolbar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        toolbar.addView(ArtworkUi.icon(this, R.drawable.ic_back, "Cancel editing") { finish() })
-        toolbar.addView(ArtworkUi.title(this, tile.label), LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(12) })
-        toolbar.addView(ArtworkUi.icon(this, R.drawable.ic_refresh, "Reset crop") { crop.resetCrop() })
-        root.addView(toolbar)
-        val sources = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(8)) }
-        sources.addView(MaterialUi.tonal(this, "Store", R.drawable.ic_apps) {
-            BannerStoreDialog(this@TileArtworkActivity, tile,
-                onSelect = { file -> load(Uri.fromFile(file)) },
-                onGallery = { picker.launch("image/*") },
-                onAI = { showBannerPrompt(BannerPrompt.forTile(tile.label, tile.packageName ?: tile.url)) }).show()
-        }, LinearLayout.LayoutParams(0, dp(48), 1f))
-        choose = MaterialUi.tonal(this, "Gallery", R.drawable.ic_gallery) { picker.launch("image/*") }
-        sources.addView(choose, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(8) })
-        sources.addView(MaterialUi.tonal(this, "AI", R.drawable.ic_sparkles) {
-            showBannerPrompt(BannerPrompt.forTile(tile.label, tile.packageName ?: tile.url))
-        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(8) })
-        root.addView(sources)
+        toolbar.addView(Marquee.icon(this, R.drawable.ic_back, "Cancel editing") { finish() })
+        toolbar.addView(Marquee.title(this, tile.label), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4) })
+        toolbar.addView(Marquee.icon(this, R.drawable.ic_refresh, "Reset crop") { crop.resetCrop() })
+        // The banner as it will look on Home: same shape, same corners.
+        crop = TileCropView(this)
+        val columns = HomeLayout.columns(this).coerceAtLeast(1)
+        val tileWidth = resources.displayMetrics.widthPixels / columns.toFloat()
+        crop.cornerFraction = (resources.getDimension(R.dimen.tile_radius) / tileWidth).coerceIn(.02f, .12f)
+        val stage = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(crop, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(Marquee.note(this@TileArtworkActivity, "Drag to move, pinch to zoom").apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8)) })
+        }
+        // Where the picture comes from.
+        val sources = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun source(icon: Int, label: String, hint: String, action: (TextView) -> Unit) { sources.addView(Marquee.row(this, icon, label, hint, action)) }
+        source(R.drawable.ic_settings_store, "Banner store", "Ready-made banners") {
+            BannerStoreDialog(this@TileArtworkActivity, tile, onSelect = { file -> load(Uri.fromFile(file)) }).show()
+        }
         // The banner on Home never changes by itself; this fetches the store's current one on request.
-        lateinit var latest: com.google.android.material.button.MaterialButton
-        latest = MaterialUi.tonal(this, "Get latest banner from store", R.drawable.ic_refresh) {
-            latest.isEnabled = false; latest.text = "Checking the store…"
+        var checking = false
+        source(R.drawable.ic_refresh, "Get the latest", "The store's newest banner for ${tile.label}") { caption ->
+            if (checking) return@source
+            checking = true; caption.text = "Checking…"
             lifecycleScope.launch {
                 val result = withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching {
                     val repository = app.anihome.launcher.banners.BannerRepository(this@TileArtworkActivity)
@@ -84,24 +84,27 @@ class TileArtworkActivity : AppCompatActivity() {
                         app.anihome.launcher.banners.AutomaticBanners.isBrowser(this@TileArtworkActivity, pkg)
                     }?.let { repository.image(it, allowNetwork = true) }
                 } }
-                latest.isEnabled = true; latest.text = "Get latest banner from store"
+                checking = false; caption.text = "Get the latest"
                 val file = result.getOrNull()
                 when {
-                    file != null -> { load(Uri.fromFile(file)); android.widget.Toast.makeText(this@TileArtworkActivity, "Latest banner loaded. Tap Use banner to apply it.", android.widget.Toast.LENGTH_SHORT).show() }
-                    result.isSuccess -> android.widget.Toast.makeText(this@TileArtworkActivity, "The store has no banner for ${tile.label}. Pick one in Store.", android.widget.Toast.LENGTH_LONG).show()
-                    else -> android.widget.Toast.makeText(this@TileArtworkActivity, (result.exceptionOrNull() as? app.anihome.launcher.banners.BannerApiException)?.friendlyReason ?: "Couldn't reach the banner store. Check your connection.", android.widget.Toast.LENGTH_LONG).show()
+                    file != null -> { load(Uri.fromFile(file)); Toast.makeText(this@TileArtworkActivity, "Latest banner loaded. Tap Use banner to apply it.", Toast.LENGTH_SHORT).show() }
+                    result.isSuccess -> Toast.makeText(this@TileArtworkActivity, "The store has no banner for ${tile.label}. Pick one in Banner store.", Toast.LENGTH_LONG).show()
+                    else -> Toast.makeText(this@TileArtworkActivity, (result.exceptionOrNull() as? app.anihome.launcher.banners.BannerApiException)?.friendlyReason ?: "Couldn't reach the banner store. Check your connection.", Toast.LENGTH_LONG).show()
                 }
             }
         }
-        root.addView(latest, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(4) })
-        crop = TileCropView(this)
-        root.addView(crop, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(TextView(this).apply {
-            text = "Drag to move · Pinch to zoom"; textSize = 13f; gravity = Gravity.CENTER
-            setTextColor(0xffaabbd0.toInt()); setPadding(0, dp(10), 0, dp(12))
-        })
-        save = MaterialUi.filled(this, "Use banner", R.drawable.ic_check) { saveArtwork() }.apply { isEnabled = false }
-        root.addView(save, LinearLayout.LayoutParams(-1, dp(48)))
+        source(R.drawable.ic_gallery, "Your photos", "Any picture on this device") { picker.launch("image/*") }
+        source(R.drawable.ic_sparkles, "AI prompt", "Words to paste into an image generator") { showBannerPrompt(BannerPrompt.forTile(tile.label, tile.packageName ?: tile.url)) }
+        save = Marquee.action(this, "Use banner") { saveArtwork() }.apply { isEnabled = false }
+        val saveSize = LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(12) }
+        if (wide) {
+            root.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; addView(toolbar)
+                addView(ScrollView(this@TileArtworkActivity).apply { addView(sources) }, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(12) })
+                addView(save, saveSize)
+            }, LinearLayout.LayoutParams(dp(300), -1).apply { marginEnd = dp(20) })
+            root.addView(stage, LinearLayout.LayoutParams(0, -1, 1f))
+        } else { root.addView(toolbar); root.addView(stage, LinearLayout.LayoutParams(-1, 0, 1f)); root.addView(sources); root.addView(save, saveSize) }
         setContentView(root)
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -120,11 +123,18 @@ class TileArtworkActivity : AppCompatActivity() {
     }
 
     private fun showBannerPrompt(prompt: String) {
-        val text = TextView(this).apply {
-            this.text = "Copy this prompt into any AI image generator. Attach the app icon for a closer match.\n\n" + prompt
-            textSize = 16f
-            setTextIsSelectable(true)
-            setPadding(dp(24), dp(12), dp(24), dp(12))
+        // Instructions, then the prompt itself in its own box, ready to copy.
+        val text = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(4), dp(24), dp(8))
+            addView(TextView(this@TileArtworkActivity).apply {
+                this.text = "Copy this prompt into any AI image generator. Attach the app icon for a closer match, then choose the saved image in Your photos."
+                textSize = 14f; setTextColor(MaterialUi.ON_SURFACE_VARIANT)
+            })
+            addView(TextView(this@TileArtworkActivity).apply {
+                this.text = prompt; textSize = 14f; setTextColor(MaterialUi.ON_SURFACE); setTextIsSelectable(true)
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                background = android.graphics.drawable.GradientDrawable().apply { setColor(MaterialUi.SURFACE_HIGH); cornerRadius = dp(4).toFloat() }
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
         }
         MaterialAlertDialogBuilder(this).setTitle("Generate a banner with AI")
             .setView(ScrollView(this).apply { addView(text) })
@@ -150,7 +160,7 @@ class TileArtworkActivity : AppCompatActivity() {
             }
             if (request != imageRequest) { bitmap?.recycle(); return@launch }
             if (bitmap == null) Toast.makeText(this@TileArtworkActivity, "Couldn't read this image. Choose another image.", Toast.LENGTH_LONG).show()
-            else { selectedUri = uri; crop.setImage(bitmap); save.isEnabled = true; choose.text = "Gallery" }
+            else { selectedUri = uri; crop.setImage(bitmap); save.isEnabled = true }
         }
     }
 

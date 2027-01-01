@@ -117,6 +117,7 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize" />
         <activity android:name=".ui.LibraryActivity" android:exported="false" />
         <activity android:name=".ui.HistoryActivity" android:exported="false" />
+        <activity android:name=".ui.NotificationHistoryActivity" android:exported="false" android:label="Notification history" />
         <activity android:name=".ui.TileArtworkActivity" android:exported="false" android:theme="@style/Theme.AniHome" />
         <activity android:name=".ui.WallpaperActivity" android:exported="false" android:theme="@style/Theme.AniHome" />
         <activity android:name=".ui.ScreenLightActivity" android:exported="false" android:theme="@style/Theme.AniHome"
@@ -169,6 +170,9 @@
             <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
         </service>
 
+        <receiver android:name=".nav.AccessibilityKeeper$UpdateReceiver" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
+        </receiver>
         <receiver android:name=".controls.ConnectionHistory" android:exported="true">
             <intent-filter><action android:name="android.bluetooth.device.action.ACL_CONNECTED" /></intent-filter>
         </receiver>

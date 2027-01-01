@@ -10,7 +10,10 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 
-/** A 1.62:1 viewport with bounded pan and pinch zoom, exported at the same aspect ratio. */
+/**
+ * A 1.62:1 viewport with bounded pan and pinch zoom, exported at the same aspect ratio. The frame
+ * has the banner's rounded corners as on Home; the picture outside it shows dimmed.
+ */
 class TileCropView(context: Context) : View(context) {
     private var bitmap: Bitmap? = null
     private val frame = RectF()
@@ -51,18 +54,26 @@ class TileCropView(context: Context) : View(context) {
         resetCrop()
     }
 
+    /** Corner radius as a share of the frame's width, matching the banner's corners on Home. */
+    var cornerFraction = .05f
+        set(value) { field = value; invalidate() }
+    private val clip = android.graphics.Path()
+    private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0x99FFFFFF.toInt() }
+
     override fun onDraw(canvas: Canvas) {
-        canvas.drawColor(0xff17191f.toInt())
-        paint.color = Color.BLACK; paint.style = Paint.Style.FILL
-        canvas.drawRoundRect(frame, 16f, 16f, paint)
+        val radius = frame.width() * cornerFraction
         bitmap?.let { image ->
-            canvas.save(); canvas.clipRect(frame)
-            canvas.drawBitmap(image, null, RectF(x, y, x + image.width * scale, y + image.height * scale), paint)
+            val dest = RectF(x, y, x + image.width * scale, y + image.height * scale)
+            // The rest of the picture shows dimmed around the frame, so it is clear what is cut off.
+            paint.alpha = 70; canvas.drawBitmap(image, null, dest, paint); paint.alpha = 255
+            clip.reset(); clip.addRoundRect(frame, radius, radius, android.graphics.Path.Direction.CW)
+            canvas.save(); canvas.clipPath(clip)
+            paint.color = Color.BLACK; canvas.drawRect(frame, paint)
+            canvas.drawBitmap(image, null, dest, paint)
             canvas.restore()
-        }
-        paint.color = Color.WHITE; paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f
-        canvas.drawRect(frame, paint)
-        paint.style = Paint.Style.FILL
+        } ?: run { paint.color = 0x14FFFFFF; canvas.drawRoundRect(frame, radius, radius, paint) }
+        outline.strokeWidth = 1.5f * resources.displayMetrics.density
+        canvas.drawRoundRect(frame, radius, radius, outline)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {

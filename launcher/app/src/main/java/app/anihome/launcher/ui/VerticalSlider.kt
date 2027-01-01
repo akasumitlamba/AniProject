@@ -12,9 +12,10 @@ import android.view.accessibility.AccessibilityNodeInfo
 import kotlin.math.roundToInt
 
 /**
- * Pill slider (Control Center style). Taller than wide, the fill rises from the bottom with the
- * icon near the bottom; wider than tall, it fills from the left with the icon at the start. The
- * icon inverts over the fill. Drag anywhere on it; a tap jumps to that level.
+ * The panel's slider control: a rounded tile like the other controls, holding an icon and a thin
+ * track with a blue level and a round white thumb (the same style as the bars under the folded
+ * controls). Wider than tall, it runs left to right with the icon at the start; taller than wide,
+ * it runs bottom to top with the icon underneath. Drag anywhere on it; a tap jumps to that level.
  */
 internal class VerticalSlider(context: Context, private val icon: Drawable?, label: String, private val tintIcon: Boolean = true) : View(context) {
     var max = 100
@@ -24,48 +25,43 @@ internal class VerticalSlider(context: Context, private val icon: Drawable?, lab
     var onStart: (() -> Unit)? = null
     var onEnd: (() -> Unit)? = null
     private val density = resources.displayMetrics.density
-    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ControlCenter.SURFACE_HIGH }
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF2FFFFFF.toInt() }
+    private fun dp(v: Float) = v * density
+    private val tile = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ControlCenter.SURFACE_HIGH }
+    private val rail = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x40FFFFFF; strokeCap = Paint.Cap.ROUND; style = Paint.Style.STROKE }
+    private val level = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ControlCenter.ACCENT; strokeCap = Paint.Cap.ROUND; style = Paint.Style.STROKE }
+    private val thumb = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = -1; setShadowLayer(dp(2f), 0f, dp(1f), 0x55000000) }
     private val rect = RectF()
 
     init { contentDescription = label; isFocusable = true; isClickable = true }
 
-    private val shape = android.graphics.Path()
-    private val level = android.graphics.Path()
+    /** Lies across when wider than tall. */
+    private val horizontal get() = width >= height
+    /** The track's start and end along its axis (left→right, or bottom→top). */
+    private val trackStart get() = if (horizontal) dp(52f) else height - dp(52f)
+    private val trackEnd get() = if (horizontal) width - dp(22f) else dp(22f)
 
-    /**
-     * Rounded pill. Both the track and the level are plain anti-aliased shapes (the level is the
-     * pill cut at the current height), so the corners stay smooth and the level stays bright.
-     */
     override fun onDraw(canvas: Canvas) {
         rect.set(0f, 0f, width.toFloat(), height.toFloat())
-        val radius = minOf(width, height) * .38f
-        canvas.drawRoundRect(rect, radius, radius, track)
+        val corner = minOf(dp(ControlCenter.CORNER.toFloat()), minOf(width, height) / 2f)
+        canvas.drawRoundRect(rect, corner, corner, tile)
         val fraction = if (max == 0) 0f else value.toFloat() / max
-        val top = height * (1f - fraction)
-        val end = width * fraction
-        if (fraction > 0f) {
-            shape.reset(); shape.addRoundRect(rect, radius, radius, android.graphics.Path.Direction.CW)
-            level.reset()
-            if (horizontal) level.addRect(0f, 0f, end, height.toFloat(), android.graphics.Path.Direction.CW)
-            else level.addRect(0f, top, width.toFloat(), height.toFloat(), android.graphics.Path.Direction.CW)
-            level.op(shape, android.graphics.Path.Op.INTERSECT)
-            canvas.drawPath(level, fill)
+        val thick = dp(4f); rail.strokeWidth = thick; level.strokeWidth = thick
+        val r = dp(9f)
+        val iconSize = (20 * density).toInt()
+        if (horizontal) {
+            val y = height / 2f; val x = trackStart + (trackEnd - trackStart) * fraction
+            canvas.drawLine(trackStart, y, trackEnd, y, rail)
+            if (fraction > 0f) canvas.drawLine(trackStart, y, x, y, level)
+            canvas.drawCircle(x, y, r, thumb)
+            icon?.let { val left = (18 * density).toInt(); val top = (height - iconSize) / 2; it.setBounds(left, top, left + iconSize, top + iconSize) }
+        } else {
+            val x = width / 2f; val y = trackStart + (trackEnd - trackStart) * fraction
+            canvas.drawLine(x, trackStart, x, trackEnd, rail)
+            if (fraction > 0f) canvas.drawLine(x, trackStart, x, y, level)
+            canvas.drawCircle(x, y, r, thumb)
+            icon?.let { val left = (width - iconSize) / 2; val bottom = height - (16 * density).toInt(); it.setBounds(left, bottom - iconSize, left + iconSize, bottom) }
         }
-        if (horizontal) icon?.let {
-            val size = (20 * density).toInt(); val left = (18 * density).toInt(); val topY = (height - size) / 2
-            it.setBounds(left, topY, left + size, topY + size)
-            if (tintIcon) it.setTint(if (left + size / 2 <= end) 0xFF15171C.toInt() else 0xFFFFFFFF.toInt())
-            it.draw(canvas)
-            return
-        }
-        icon?.let {
-            val size = (20 * density).toInt(); val left = (width - size) / 2; val bottom = height - (16 * density).toInt()
-            it.setBounds(left, bottom - size, left + size, bottom)
-            // Dark icon over the light fill, light icon over the track.
-            if (tintIcon) it.setTint(if (bottom - size / 2 >= top) 0xFF15171C.toInt() else 0xFFFFFFFF.toInt())
-            it.draw(canvas)
-        }
+        icon?.let { if (tintIcon) it.setTint(-1); it.alpha = 0xD9; it.draw(canvas) }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -79,10 +75,9 @@ internal class VerticalSlider(context: Context, private val icon: Drawable?, lab
     }
     override fun performClick(): Boolean { super.performClick(); return true }
 
-    /** Lies across when wider than tall. */
-    private val horizontal get() = width > height
     private fun set(event: MotionEvent) {
-        val f = if (horizontal) (event.x / width).coerceIn(0f, 1f) else 1f - (event.y / height).coerceIn(0f, 1f)
+        val along = if (horizontal) event.x else event.y
+        val f = ((along - trackStart) / (trackEnd - trackStart)).coerceIn(0f, 1f)
         val next = (f * max).roundToInt()
         if (next != value) { value = next; onChange?.invoke(next) }
     }

@@ -3,7 +3,6 @@ package app.anihome.launcher.ui
 import android.app.WallpaperManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Outline
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -16,19 +15,17 @@ import android.view.WindowManager
 import androidx.appcompat.app.AppCompatActivity
 
 /**
- * Frosted panel surface: a deep tint at the user's chosen opacity, a hairline edge and rounded
- * inner corners. Android 12+ blurs whatever is behind in real time. Older versions cannot blur
- * other apps, so over Home they use a blurred copy of the wallpaper (what is actually behind)
- * and over other apps just the translucent tint.
+ * Frosted panel surface: a deep tint at the user's chosen opacity, square corners. Android 12+ blurs whatever is behind in real time. Older versions cannot blur
+ * other windows, so the glass is made from a blurred copy of the wallpaper instead, the same
+ * however the panel was opened (a swipe on Home, the dock, or a pull from the status bar over
+ * any app), so it always looks the same.
  */
 internal object PanelBackdrop {
     private var cacheKey: String? = null
     private var cache: Bitmap? = null
 
-    fun apply(activity: AppCompatActivity, window: Window?, root: View, rightSide: Boolean, wide: Boolean, overApps: Boolean, fromTop: Boolean = false) {
-        val radius = ArtworkUi.dp(activity, if (wide) 0 else 28).toFloat()
-        // Apple-style material: a light tint over a heavy blur. Where nothing can be blurred
-        // (other apps on Android 11 and older) a near-solid tint keeps text readable.
+    fun apply(activity: AppCompatActivity, window: Window?, root: View, rightSide: Boolean) {
+        // Apple-style material: a light tint over a heavy blur (or the blurred wallpaper).
         val blur = PanelStyle.blur(activity)
         // The user's glass opacity applies only where something is actually blurred. Unblurred
         // (no blur support, blur switched off by Android, or over other apps on Android 11 and
@@ -38,33 +35,21 @@ internal object PanelBackdrop {
         val solid = maxOf(glass, 245)
         fun tint(alpha: Int) = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(withAlpha(0xFF14161D.toInt(), alpha), withAlpha(0xFF0B0C11.toInt(), alpha)))
-        // No outline stroke: under the rounded clip it showed as stray lines along the edges.
-        val edge = GradientDrawable().apply { setColor(0) }
-        val layers = listOf<Drawable>(tint(if (!blur) 255 else if (crossBlur) glass else solid), edge)
+        val surface: Drawable = tint(if (!blur) 255 else if (crossBlur) glass else solid)
         if (blur && crossBlur && window != null) {
             window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
             window.attributes = window.attributes.apply { blurBehindRadius = ArtworkUi.dp(activity, 30) }
             window.setBackgroundBlurRadius(ArtworkUi.dp(activity, 60))
         } else {
             if (Build.VERSION.SDK_INT >= 31 && window != null) { window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND); window.setBackgroundBlurRadius(0) }
-            if (blur && !overApps) root.post { // Needs the laid-out panel size to cut the matching wallpaper region.
+            if (blur) root.post { // Needs the laid-out panel size to cut the matching wallpaper region.
                 wallpaperBlur(activity, root, rightSide)?.let { bitmap ->
-                    root.background = LayerDrawable(arrayOf(BitmapDrawable(activity.resources, bitmap), tint(glass), edge))
+                    root.background = LayerDrawable(arrayOf(BitmapDrawable(activity.resources, bitmap), tint(glass)))
                 }
             }
         }
-        root.background = LayerDrawable(layers.toTypedArray())
-        // From the side: round only the inner edge. Dropped from the top: a card rounded on
-        // its free bottom corners, which reads naturally as a sheet pulled down.
-        root.outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(view: View, outline: Outline) {
-                val r = radius.toInt()
-                if (r == 0) outline.setRect(0, 0, view.width, view.height)
-                else if (fromTop) outline.setRoundRect(0, -r, view.width, view.height, radius)
-                else if (rightSide) outline.setRoundRect(0, 0, view.width + r, view.height, radius)
-                else outline.setRoundRect(-r, 0, view.width, view.height, radius)
-            }
-        }
+        root.background = surface
+        root.outlineProvider = ViewOutlineProvider.BOUNDS
         root.clipToOutline = true
     }
 
@@ -99,7 +84,7 @@ internal object PanelBackdrop {
         region
     }.getOrNull() // No wallpaper access (permission/OEM): the tint alone still looks right.
 
-    private fun boxBlur(bitmap: Bitmap, radius: Int) {
+    fun boxBlur(bitmap: Bitmap, radius: Int) {
         val w = bitmap.width; val h = bitmap.height
         val src = IntArray(w * h).also { bitmap.getPixels(it, 0, w, 0, 0, w, h) }
         val tmp = IntArray(w * h)

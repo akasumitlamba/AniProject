@@ -50,11 +50,11 @@ internal class RadioBridge(private val activity: AppCompatActivity, private val 
     }
     val connecting get() = binding || warming
     private val args = Shizuku.UserServiceArgs(ComponentName(activity, RadioService::class.java))
-        .daemon(false).processNameSuffix("radios").tag("anihome-radios").version(26)
+        .daemon(false).processNameSuffix("radios").tag("anihome-radios").version(27)
     private val connection: ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             handler.removeCallbacks(bindingTimeout)
-            service = IRadioService.Stub.asInterface(binder); binding = false; retryCount = 0; changed()
+            service = IRadioService.Stub.asInterface(binder); latest = service; binding = false; retryCount = 0; changed()
         }
         override fun onServiceDisconnected(name: ComponentName) { service = null; binding = false; changed(); retryConnection() }
     }
@@ -62,6 +62,13 @@ internal class RadioBridge(private val activity: AppCompatActivity, private val 
     private val dead = Shizuku.OnBinderDeadListener { service = null; binding = false; changed() }
     private val permission = Shizuku.OnRequestPermissionResultListener { _, result ->
         if (result == PackageManager.PERMISSION_GRANTED) bind() else changed()
+    }
+    companion object {
+        /** The service of whichever screen connected last (Home usually), for work before a new screen has its own. */
+        @Volatile private var latest: IRadioService? = null
+        /** A thumbnail of the screen; null when Shizuku isn't connected. Not on the main thread. */
+        fun screenThumbnail(width: Int, height: Int, rotation: Int) =
+            latest?.takeIf { it.asBinder().isBinderAlive }?.let { runCatching { it.screenThumbnail(width, height, rotation) }.getOrNull() }
     }
     init {
         activity.lifecycle.addObserver(this)

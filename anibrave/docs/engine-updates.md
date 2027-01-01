@@ -69,7 +69,16 @@ Sources: [GitHub release API](https://docs.github.com/en/rest/releases/releases)
 [scheduled workflows](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
 
 
-## Tested engine: 1.99.57
+## Current engine: 1.101.68
+
+Official Brave 1.101.68 / Chromium 159.0.8154.113 (ARM64 SHA-256 `622c5d62…2aa`), signed by the same
+Brave certificate as 1.99.57. The mapper resolved every changed name. Two things it did not cover
+are now handled: the fullscreen native-ready callback (`fullscreen.ready`, `P3` → `s3`) is a mapped
+symbol, and the packager numbers AniBrave's code files after however many Brave ships (five now, six
+before), since Android stops loading at the first gap. To map from an apktool `--no-res` and a
+`--no-src` decode, join them into one tree first (links are enough).
+
+## Previously tested engine: 1.99.57
 
 AniBrave 1.1.0 uses official Brave 1.99.57 / Chromium 157.0.8103.79 (ARM64 SHA-256
 `9843fa41…0b054`). Brave 1.100.54 was published the same week without Android packages, so 1.99.57

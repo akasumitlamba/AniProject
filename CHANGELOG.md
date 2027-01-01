@@ -2,8 +2,17 @@
 
 ## Unreleased
 
-- The AniBrave desktop extension adds a new tab with search, bookmarks and top sites, using artwork from the public banner store.
-- The AniProject website introduces dedicated product pages and a searchable banner catalogue.
+Nothing yet.
+
+## 1.2.0 — Simpler panel, faster stores and a newer Brave engine
+
+See [the 1.2.0 release notes](docs/releases/1.2.0.md) for every change.
+
+- **AniHome** (versionCode 67): one fixed notification panel layout with controls that fit their space (replacing free resizing), a compact media player, blur beside the side panel, cleaner Wi-Fi and Bluetooth pages, panel controls in the dock, a Stay awake timer and optional on-device notification history. Banner store and wallpapers open from packed previews, with a new look shared by the editors and menus. Pinned websites have their own icon and Site info. New app icon.
+- **AniBrave Android** (versionCode 430106805): Brave 1.101.68 / Chromium 159, and a playback speed slider with 0.05 steps.
+- **AniBrave desktop extension**: version number aligned; the new tab with search, bookmarks and top sites is included.
+- **Wallpapers**: 50 more, covering future cities, world cities, historic sites and scenic places.
+- The AniProject website has product pages and a searchable banner catalogue.
 
 ## 1.1.0 — Control Center, volume panel and AniHome Settings
 

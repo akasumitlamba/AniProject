@@ -189,7 +189,7 @@ internal class SystemBarOverlay(private val service: AccessibilityService) {
         collector = scope.launch {
             HomeNotifications.badges.collect { active ->
                 val keys = NotificationPolicy.visible(active.map {
-                    NotificationPolicy.Entry(it.key, it.groupKey, it.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0, it.isClearable)
+                    HomeNotifications.entry(it)
                 })
                 row.removeAllViews()
                 val apps = active.filter { it.key in keys }.distinctBy { it.packageName }

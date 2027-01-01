@@ -1,4 +1,5 @@
 package app.anihome.launcher.controls;
+import android.graphics.Bitmap;
 interface IRadioService {
     boolean scanWifi() = 0;
     boolean setWifiPower(boolean enabled) = 1;
@@ -19,5 +20,7 @@ interface IRadioService {
     boolean setAppVolume(int uid, float volume) = 9;
     /** Mutes or unmutes one app's sound (PLAY_AUDIO app-op); false if Android refused. */
     boolean setAppMuted(String packageName, boolean muted) = 10;
+    /** A thumbnail (320 px at most) of the screen, blurred behind the open panel; null if refused. */
+    Bitmap screenThumbnail(int width, int height, int rotation) = 11;
     void destroy() = 16777114;
 }

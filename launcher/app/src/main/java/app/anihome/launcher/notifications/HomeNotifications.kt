@@ -11,7 +11,10 @@ import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** Live device notifications only: never persisted, logged, backed up or transmitted. */
+/**
+ * Live device notifications. Nothing is logged, backed up or transmitted; only when the user turns
+ * on notification history are arrived notifications kept, on this device ([NotificationHistory]).
+ */
 class HomeNotifications : NotificationListenerService() {
     private val handler = Handler(Looper.getMainLooper())
     private val current = linkedMapOf<String, StatusBarNotification>()
@@ -27,7 +30,7 @@ class HomeNotifications : NotificationListenerService() {
         runCatching { activeNotifications?.forEach { current[it.key] = it } }
         publish(); connectionState.value = true
     }
-    override fun onNotificationPosted(sbn: StatusBarNotification) { current[sbn.key] = sbn; publish() }
+    override fun onNotificationPosted(sbn: StatusBarNotification) { current[sbn.key] = sbn; publish(); NotificationHistory.record(this, sbn) }
     override fun onNotificationRemoved(sbn: StatusBarNotification) { current.remove(sbn.key); publish() }
     override fun onNotificationRankingUpdate(rankingMap: RankingMap) { publish() }
     override fun onListenerDisconnected() { clear() }
@@ -49,7 +52,9 @@ class HomeNotifications : NotificationListenerService() {
         val ranks = currentRanking
         badgeState.value = items.filter { item ->
             val ranking = Ranking()
-            item.key !in live && (!ranks.getRanking(item.key, ranking) || ranking.canShowBadge())
+            // Media players never count toward the dot: they're a player, not something to read.
+            item.key !in live && !item.notification.extras.containsKey(Notification.EXTRA_MEDIA_SESSION) &&
+                (!ranks.getRanking(item.key, ranking) || ranking.canShowBadge())
         }
     }
     private fun quiet(keys: Set<String>) {
@@ -67,6 +72,17 @@ class HomeNotifications : NotificationListenerService() {
         private val badgeState = MutableStateFlow<List<StatusBarNotification>>(emptyList())
         val badges = badgeState.asStateFlow()
         private val quietState = MutableStateFlow<Set<String>>(emptySet())
+        /**
+         * Once an app has several ungrouped notifications Android 7+ posts a summary for them itself. Its group
+         * name reaches listeners before (or without) its children's, so it is recognised by its own mark.
+         */
+        internal fun entry(sbn: StatusBarNotification): NotificationPolicy.Entry {
+            val flags = sbn.notification.flags
+            return NotificationPolicy.Entry(sbn.key, sbn.groupKey, flags and Notification.FLAG_GROUP_SUMMARY != 0, sbn.isClearable,
+                automatic = flags and AUTOGROUP_SUMMARY != 0 || sbn.tag == "ranker_group")
+        }
+        /** Notification.FLAG_AUTOGROUP_SUMMARY, hidden in the SDK. */
+        private const val AUTOGROUP_SUMMARY = 0x400
         fun isQuiet(key: String) = key in quietState.value
         /** Marks notifications Android won't dismiss as seen: kept, but quiet and unbadged. */
         fun quiet(keys: Set<String>) { connected?.quiet(keys) }
@@ -95,7 +111,7 @@ class HomeNotifications : NotificationListenerService() {
     }
     private fun cancel(requested: Set<String>, result: (Boolean) -> Unit) {
         val keys = NotificationPolicy.dismissalTargets(current.values.map {
-            NotificationPolicy.Entry(it.key, it.groupKey, it.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0, it.isClearable)
+            entry(it)
         }, requested)
         val postedAt = keys.associateWith { current[it]?.postTime }
         if (keys.isEmpty()) { result(requested.none { it in current }); return }

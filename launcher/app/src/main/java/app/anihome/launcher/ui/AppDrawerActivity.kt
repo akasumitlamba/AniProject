@@ -18,6 +18,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import app.anihome.launcher.R
+import app.anihome.launcher.data.IconCache
 import app.anihome.launcher.data.*
 import app.anihome.launcher.databinding.ActivityAppDrawerBinding
 import app.anihome.launcher.databinding.ItemAppBinding
@@ -118,11 +119,11 @@ class AppDrawerActivity : AppCompatActivity() {
                 HomeMenu.Item(1, if (showHidden) "Show visible apps" else "Hidden apps (${preferences.hidden().size})", R.drawable.ic_visibility, checked = showHidden) {
                     showHidden = !showHidden; filter()
                 },
-                HomeMenu.Item(6, if (preferences.listView()) "Show as grid" else "Show as list", if (preferences.listView()) R.drawable.ic_dock_apps else R.drawable.ic_dock_list) {
+                HomeMenu.Item(6, if (preferences.listView()) "Show as grid" else "Show as list", if (preferences.listView()) R.drawable.ic_apps else R.drawable.ic_list) {
                     preferences.setListView(!preferences.listView()); recreate()
                 },
-                HomeMenu.Item(2, "Icon shape", R.drawable.ic_apps) { chooseIconShape() },
-                HomeMenu.Item(3, "Background opacity", R.drawable.ic_visibility) { chooseMenuOpacity() },
+                HomeMenu.Item(2, "Icon shape", R.drawable.ic_tile_icon) { chooseIconShape() },
+                HomeMenu.Item(3, "Background opacity", R.drawable.ic_wallpaper) { chooseMenuOpacity() },
                 HomeMenu.Item(5, "Recent apps", R.drawable.ic_recents, checked = preferences.showRecentApps()) {
                     preferences.setShowRecentApps(!preferences.showRecentApps()); recreate()
                 },
@@ -575,7 +576,7 @@ class AppDrawerActivity : AppCompatActivity() {
                 .onFailure { appInfo(app) }
         }
         actions += HomeMenu.Item(4, "App info", R.drawable.ic_info, inline = true, short = "Info") { appInfo(app) }
-        HomeMenu.show(anchor, app.label, actions)
+        HomeMenu.show(anchor, app.label, actions, icon = IconCache.dockIcon(this, app.packageName, app.activityName)?.let { android.graphics.drawable.BitmapDrawable(resources, it) })
     }
     private fun renderSearchResults() {
         val container = searchResults ?: return

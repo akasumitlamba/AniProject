@@ -239,7 +239,7 @@ internal class QuickSettings(private val activity: AppCompatActivity, private va
     fun toggleRotation() = cycleRotation()
     /** Same as tapping the old footer button: expand/collapse Wi-Fi or Bluetooth and scan. */
     fun openSection(name: String) {
-        wifiDraft = null
+        wifiDraft = null; showAll = false
         selected = if (selected == name) null else name
         status = ""
         render()
@@ -369,79 +369,147 @@ internal class QuickSettings(private val activity: AppCompatActivity, private va
     @Suppress("DEPRECATION")
     private fun frameworkWifiScan(): String = if (runCatching { wifi?.startScan() == true }.getOrDefault(false)) "Searching…"
         else "Showing last scan. Android limits scan frequency; check Wi-Fi and Location."
-    private fun radioHeader(headerParent: LinearLayout, body: LinearLayout, name: String, enabled: Boolean, toggle: (Boolean) -> Unit) {
-        val header = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), 0, 0, 0) }
-        header.addView(ArtworkUi.title(activity, name).apply { textSize = 14f }, LinearLayout.LayoutParams(0, dp(40), 1f))
-        fun headerIcon(icon: Int, label: String, action: () -> Unit) = ArtworkUi.plainIcon(activity, icon, label) { action() }.apply {
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-        }
-        header.addView(headerIcon(app.anihome.launcher.R.drawable.ic_settings, "$name options") {
-            open(if (name == "Wi-Fi") Settings.ACTION_WIFI_SETTINGS else Settings.ACTION_BLUETOOTH_SETTINGS)
-        }, LinearLayout.LayoutParams(dp(40), dp(40)))
-        header.addView(headerIcon(app.anihome.launcher.R.drawable.ic_refresh, "Search $name") { scan() }, LinearLayout.LayoutParams(dp(40), dp(40)))
-        header.addView(androidx.appcompat.widget.SwitchCompat(activity).apply {
-            isChecked = enabled; contentDescription = "$name power"; minHeight = dp(40)
+    /** Every network or device is listed only on request; cleared whenever a page is opened. */
+    private var showAll = false
+    /** The page's one fixed row: power. Search sits by the list, system settings at its end. */
+    private fun radioHeader(headerParent: LinearLayout, name: String, enabled: Boolean, toggle: (Boolean) -> Unit) {
+        val switch = androidx.appcompat.widget.SwitchCompat(activity).apply {
+            isChecked = enabled; contentDescription = "$name power"
+            val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+            trackDrawable?.mutate(); thumbDrawable?.mutate()
+            trackTintList = android.content.res.ColorStateList(states, intArrayOf(0x66a8c7fa, 0x44ffffff))
+            thumbTintList = android.content.res.ColorStateList(states, intArrayOf(ControlCenter.ACCENT, 0xffc4c6d0.toInt()))
             setOnCheckedChangeListener { _, checked -> toggle(checked); render() }
-            setPadding(dp(4), 0, dp(4), 0)
-        }, LinearLayout.LayoutParams(dp(56), dp(40)))
-        headerParent.addView(header, LinearLayout.LayoutParams(-1, dp(40)))
-        if (!bridge.ready) {
-            val card = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-                background = GradientDrawable().apply { setColor(0xff252525.toInt()); cornerRadius = dp(12).toFloat() }
-            }
-            card.addView(TextView(activity).apply {
-                text = if (bridge.connecting) "Connecting to Shizuku…" else "Optional: switch networks right here"
-                textSize = 13f; setTextColor(0xffeeeeee.toInt())
-            })
-            card.addView(TextView(activity).apply {
-                text = "With Shizuku set up, AniHome can connect and switch directly. Without it, tapping opens Android's settings."
-                textSize = 12f; setTextColor(0xffbbbbbb.toInt()); setPadding(0, dp(4), 0, 0)
-            })
-            card.addView(ArtworkUi.textChip(activity, "Set up Shizuku") { authorizeControls() }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(8) })
-            body.addView(card, LinearLayout.LayoutParams(-1, -2).apply { marginStart = dp(12); marginEnd = dp(12); topMargin = dp(8); bottomMargin = dp(10) })
+        }
+        val header = LinearLayout(activity).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), 0, dp(12), 0); minimumHeight = dp(52)
+            background = GradientDrawable().apply { setColor(ControlCenter.SURFACE); cornerRadius = dp(16).toFloat() }
+            foreground = ContextCompat.getDrawable(activity, app.anihome.launcher.R.drawable.bg_drawer_item); clipToOutline = true
+            setOnClickListener { switch.toggle() }
+            addView(TextView(activity).apply { text = if (enabled) "On" else "Off"; textSize = 15f; setTextColor(-1); typeface = medium }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(switch, LinearLayout.LayoutParams(-2, dp(48)))
+        }
+        headerParent.addView(header, LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(4) })
+    }
+    private val medium get() = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+    /** "Networks" with its search button, which turns into a spinner while searching. */
+    private fun listLabel(body: LinearLayout, text: String, searching: Boolean? = null) {
+        val line = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), dp(8), 0, 0); minimumHeight = dp(40) }
+        line.addView(TextView(activity).apply { this.text = text; textSize = 13f; setTextColor(0xffb9bdc9.toInt()); typeface = medium }, LinearLayout.LayoutParams(0, -2, 1f))
+        if (searching == true) line.addView(android.widget.ProgressBar(activity).apply {
+            isIndeterminate = true; indeterminateTintList = android.content.res.ColorStateList.valueOf(ControlCenter.ACCENT); contentDescription = "Searching"
+            setPadding(dp(11), dp(11), dp(11), dp(11))
+        }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        else if (searching == false) line.addView(ArtworkUi.plainIcon(activity, app.anihome.launcher.R.drawable.ic_refresh, "Search again") { scan() }.apply {
+            setPadding(dp(11), dp(11), dp(11), dp(11))
+        }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        body.addView(line, LinearLayout.LayoutParams(-1, -2))
+    }
+    /** One surface shared by all of a list's rows. */
+    private fun listGroup(body: LinearLayout) = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL; clipToOutline = true
+        background = GradientDrawable().apply { setColor(ControlCenter.SURFACE); cornerRadius = dp(16).toFloat() }
+        body.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+    }
+    /** Icon, name, an optional state, and an options button only where there are options. */
+    private fun listRow(group: LinearLayout, icon: Int, title: String, detail: String = "", active: Boolean = false,
+                        locked: Boolean = false, menu: ((View) -> Unit)? = null, click: () -> Unit) {
+        val tint = if (active) ControlCenter.ACCENT else 0xffd0d3da.toInt()
+        fun image(resource: Int, color: Int) = ImageView(activity).apply { setImageResource(resource); imageTintList = android.content.res.ColorStateList.valueOf(color) }
+        val line = LinearLayout(activity).apply {
+            gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(52); setPadding(dp(16), dp(6), if (menu != null) dp(4) else dp(16), dp(6))
+            foreground = ContextCompat.getDrawable(activity, app.anihome.launcher.R.drawable.bg_drawer_item)
+            isFocusable = true; setOnClickListener { click() }
+            menu?.let { open -> setOnLongClickListener { open(this); true } }
+            contentDescription = listOf(title, detail, if (locked) "Password protected" else "").filter { it.isNotEmpty() }.joinToString(", ")
+        }
+        line.addView(image(icon, tint), LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(14) })
+        line.addView(LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(activity).apply { text = title; textSize = 15f; setTextColor(-1); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; if (active) typeface = medium })
+            if (detail.isNotEmpty()) addView(TextView(activity).apply { text = detail; textSize = 12.5f; setTextColor(if (active) tint else 0xffb9bdc9.toInt()); maxLines = 2 })
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        if (locked) line.addView(image(app.anihome.launcher.R.drawable.ic_lock, 0x99ffffff.toInt()), LinearLayout.LayoutParams(dp(15), dp(15)).apply { marginStart = dp(8); marginEnd = if (menu != null) dp(4) else 0 })
+        menu?.let { open ->
+            line.addView(ArtworkUi.plainIcon(activity, app.anihome.launcher.R.drawable.ic_more_vertical, "Options for $title") { open(it) }.apply { setPadding(dp(10), dp(10), dp(10), dp(10)) },
+                LinearLayout.LayoutParams(dp(40), dp(40)))
+        }
+        if (group.childCount > 0) group.addView(View(activity).apply { setBackgroundColor(ControlCenter.STROKE) }, LinearLayout.LayoutParams(-1, dp(1).coerceAtLeast(1)).apply { marginStart = dp(52) })
+        group.addView(line, LinearLayout.LayoutParams(-1, -2))
+    }
+    private fun moreRow(group: LinearLayout, text: String) = listRow(group, app.anihome.launcher.R.drawable.ic_expand_more, text) { showAll = true; render() }
+    /** Last on the page: Android's own settings, and the optional Shizuku set-up while it is missing. */
+    private fun listFooter(body: LinearLayout, name: String) {
+        val group = listGroup(body).apply { (layoutParams as LinearLayout.LayoutParams).topMargin = dp(12) }
+        if (!bridge.ready) listRow(group, app.anihome.launcher.R.drawable.ic_key, if (bridge.connecting) "Connecting to Shizuku…" else "Connect from here with Shizuku",
+            "Optional. Without it, tapping opens Android's settings.") { authorizeControls() }
+        listRow(group, app.anihome.launcher.R.drawable.ic_settings, "$name settings") {
+            open(if (name == "Wi-Fi") Settings.ACTION_WIFI_SETTINGS else Settings.ACTION_BLUETOOTH_SETTINGS)
         }
     }
+    /** Messages worth reading; progress already shows as the spinner or on the row itself. */
+    private fun statusNote(body: LinearLayout) {
+        if (status.isNotEmpty() && status !in setOf("Searching…", "Search complete", "Connecting…", "Connected", "Wi-Fi is off", "Bluetooth is off")) note(body, status)
+        if (status.startsWith("Permission denied")) row(body, "App permissions") {
+            runCatching { launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}"))) }
+        }
+    }
+    private fun wifiIcon(level: Int) = when {
+        level >= -62 -> app.anihome.launcher.R.drawable.ic_wifi_level_3
+        level >= -75 -> app.anihome.launcher.R.drawable.ic_wifi_level_2
+        else -> app.anihome.launcher.R.drawable.ic_wifi_level_1
+    }
     private fun wifiRows(body: LinearLayout, header: LinearLayout) {
-        radioHeader(header, body, "Wi-Fi", wifi?.isWifiEnabled == true) { enabled ->
+        radioHeader(header, "Wi-Fi", wifi?.isWifiEnabled == true) { enabled ->
             if (bridge.ready) {
                 privileged({ if (it.setWifiPower(enabled)) "" else "Wi-Fi power change failed" }); return@radioHeader
             }
             @Suppress("DEPRECATION")
             if (Build.VERSION.SDK_INT < 29 && runCatching { wifi?.setWifiEnabled(enabled) == true }.getOrDefault(false)) return@radioHeader
-            status = "Direct Wi-Fi access is required. Tap Enable direct controls to enable Shizuku."
+            status = "Direct Wi-Fi access is required. Set up Shizuku below, or use the settings link."
             render()
         }
-        if (status.isNotEmpty()) { note(body, status) }
-        if (status.startsWith("Permission denied")) row(body, "App permissions") {
-            runCatching { launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}"))) }
-        }
+        statusNote(body)
         val location = activity.getSystemService(android.location.LocationManager::class.java)
         val locationEnabled = if (Build.VERSION.SDK_INT >= 28) location?.isLocationEnabled == true
             else location?.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER) == true || location?.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) == true
         if (!locationEnabled) row(body, "Enable Location for discovery", "Required by Android for Wi-Fi scans") { open(Settings.ACTION_LOCATION_SOURCE_SETTINGS) }
-        if (wifi?.isWifiEnabled != true) { note(body, "Wi-Fi is off. Use the switch above to enable it."); return }
+        if (wifi?.isWifiEnabled != true) { listFooter(body, "Wi-Fi"); return }
         if (!granted(Manifest.permission.ACCESS_FINE_LOCATION)) { row(body, "Allow nearby network discovery", "Android requires Location permission for Wi-Fi names") { scan() }; return }
         @Suppress("DEPRECATION") val current = runCatching { wifi?.connectionInfo?.ssid?.removeSurrounding("\"") }.getOrNull()?.takeUnless { it == "<unknown ssid>" }
         if (!current.isNullOrEmpty()) recent.edit().putLong("wifi:$current", System.currentTimeMillis()).apply()
         @Suppress("DEPRECATION") val results = runCatching { wifi?.scanResults.orEmpty() }.getOrDefault(emptyList())
         val networks = results.filter { it.SSID.isNotBlank() }.groupBy { it.SSID }.map { (_, group) -> group.maxBy { it.level } }
             .sortedWith(compareByDescending<ScanResult> { it.SSID == current }.thenByDescending { recent.getLong("wifi:${it.SSID}", 0) }.thenByDescending { it.level })
-        if (!current.isNullOrEmpty() && networks.none { it.SSID == current }) row(body, current, "Connected", true, app.anihome.launcher.R.drawable.ic_wifi, { wifiMenu(it, current) }) { }
-        if (networks.isEmpty()) note(body, "No networks yet. Search with Wi-Fi and Location enabled.")
-        networks.forEach { result -> row(body, result.SSID, if (result.SSID == current) "Connected" else if (recent.contains("wifi:${result.SSID}")) "Recently connected" else if (result.capabilities.contains("PSK") || result.capabilities.contains("SAE")) "Password protected" else "Available", result.SSID == current,
-            app.anihome.launcher.R.drawable.ic_wifi, if (result.SSID == current || recent.contains("wifi:${result.SSID}")) { anchor -> wifiMenu(anchor, result.SSID) } else null) {
-            if (!bridge.ready && !app.anihome.launcher.controls.ShizukuGate.ready(activity)) {
-                // No Shizuku: Android's own Wi-Fi picker does the connecting.
-                open(if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS)
-            } else if (!bridge.ready) {
-                bridge.reconnect()
-                status = "Connecting to Shizuku… tap the network again in a moment."
-                render()
-            } else if (needsPasswordFor != result.SSID) connectWifi(body, result, null) else credentials(body, result)
-        } }
+        val searching = status == "Searching…"
+        if (!current.isNullOrEmpty()) {
+            val level = networks.firstOrNull { it.SSID == current }?.level ?: 0
+            listRow(listGroup(body), wifiIcon(level), current, "Connected", active = true, menu = { wifiMenu(it, current) }) { }
+        }
+        listLabel(body, "Networks", searching)
+        // Networks you've used come first and always show; the rest are cut to the strongest few.
+        val (known, others) = networks.filter { it.SSID != current }.partition { recent.contains("wifi:${it.SSID}") || it.SSID == connectingNetwork || it.SSID == needsPasswordFor }
+        val shown = known + if (showAll) others else others.take(6)
+        if (shown.isEmpty()) { if (!searching) note(body, "No other networks found.") }
+        else listGroup(body).let { group ->
+            shown.forEach { result ->
+                val secured = result.capabilities.contains("PSK") || result.capabilities.contains("SAE") || result.capabilities.contains("EAP") || result.capabilities.contains("WEP")
+                val saved = recent.contains("wifi:${result.SSID}")
+                val detail = when { result.SSID == connectingNetwork -> "Connecting…"; result.SSID == needsPasswordFor -> "Password needed"; saved -> "Saved"; else -> "" }
+                listRow(group, wifiIcon(result.level), result.SSID, detail, locked = secured, menu = if (saved) { anchor -> wifiMenu(anchor, result.SSID) } else null) {
+                    if (!bridge.ready && !app.anihome.launcher.controls.ShizukuGate.ready(activity)) {
+                        // No Shizuku: Android's own Wi-Fi picker does the connecting.
+                        open(if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS)
+                    } else if (!bridge.ready) {
+                        bridge.reconnect()
+                        status = "Connecting to Shizuku… tap the network again in a moment."
+                        render()
+                    } else if (needsPasswordFor != result.SSID) connectWifi(body, result, null) else credentials(body, result)
+                }
+            }
+            if (shown.size < known.size + others.size) moreRow(group, "Show ${others.size - 6} more")
+        }
+        listFooter(body, "Wi-Fi")
     }
     private fun connectWifi(body: LinearLayout, network: ScanResult, password: String?) {
         if (radioBusy || !bridge.ready) return
@@ -461,7 +529,7 @@ internal class QuickSettings(private val activity: AppCompatActivity, private va
         }
     }
     private fun credentials(body: LinearLayout, result: ScanResult) {
-        if (!bridge.ready) { wifiDraft = null; status = "Direct Wi-Fi access is required. Tap Enable direct controls to enable Shizuku."; render(); return }
+        if (!bridge.ready) { wifiDraft = null; status = "Direct Wi-Fi access is required. Set up Shizuku below, or use the settings link."; render(); return }
         wifiDraft = result
         body.removeAllViews()
         note(body, result.SSID)
@@ -473,7 +541,7 @@ internal class QuickSettings(private val activity: AppCompatActivity, private va
         val password = EditText(activity).apply { hint = "Password"; setTextColor(-1); setHintTextColor(0xffbdbdbd.toInt()); inputType = 129; isSingleLine = true }
         if (secured) body.addView(password, LinearLayout.LayoutParams(-1, dp(48)))
         row(body, "Connect") {
-            if (!bridge.ready) { wifiDraft = null; status = "Direct access was lost. Tap Enable direct controls to reconnect Shizuku."; render(); return@row }
+            if (!bridge.ready) { wifiDraft = null; status = "Direct access was lost. Reconnect Shizuku below and try again."; render(); return@row }
             val entered = password.text.toString()
             if (result.capabilities.contains("PSK") && !app.anihome.launcher.controls.WifiConfigPolicy.validPsk(entered)) {
                 password.error = "Use 8–63 characters or a 64-digit hexadecimal key"; return@row
@@ -521,19 +589,16 @@ internal class QuickSettings(private val activity: AppCompatActivity, private va
         }
     }
     private fun bluetoothRows(body: LinearLayout, header: LinearLayout) {
-        radioHeader(header, body, "Bluetooth", runCatching { bluetooth?.isEnabled == true }.getOrDefault(false)) { enabled ->
+        radioHeader(header, "Bluetooth", runCatching { bluetooth?.isEnabled == true }.getOrDefault(false)) { enabled ->
             @Suppress("DEPRECATION")
             val changed = Build.VERSION.SDK_INT < 33 && allowedBluetooth() && runCatching {
                 if (enabled) bluetooth?.enable() == true else bluetooth?.disable() == true
             }.getOrDefault(false)
             if (!changed && bridge.ready) {
                 privileged({ if (it.setBluetoothPower(enabled)) "" else "Bluetooth could not be changed. Try again." })
-            } else if (!changed) status = "Direct Bluetooth access is required. Tap Enable direct controls to enable Shizuku."
+            } else if (!changed) status = "Direct Bluetooth access is required. Set up Shizuku below, or use the settings link."
         }
-        if (status.isNotEmpty()) { note(body, status) }
-        if (status.startsWith("Permission denied")) row(body, "App permissions") {
-            runCatching { launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}"))) }
-        }
+        statusNote(body)
         if (!allowedBluetooth()) { row(body, "Allow nearby devices") { scan() }; return }
         val devices = runCatching {
             val all = (bluetooth?.bondedDevices.orEmpty() + found.values).associateBy { it.address }
@@ -541,27 +606,40 @@ internal class QuickSettings(private val activity: AppCompatActivity, private va
                 it.address in connected, recent.getLong("bt:${it.address}", 0), it.bondState == BluetoothDevice.BOND_BONDED) })
                 .mapNotNull { all[it.id] }
         }.getOrDefault(emptyList())
-        if (devices.isEmpty()) note(body, "No devices yet. Turn on Bluetooth and search.")
-        devices.forEach { device ->
-            row(body, device.name ?: device.address, when {
-                device.address in connected -> "Connected"
-                pendingBluetooth == device.address -> "Connecting…"
+        if (runCatching { bluetooth?.isEnabled != true }.getOrDefault(true)) { listFooter(body, "Bluetooth"); return }
+        fun add(group: LinearLayout, device: BluetoothDevice) {
+            val bonded = device.bondState == BluetoothDevice.BOND_BONDED
+            val active = device.address in connected
+            listRow(group, app.anihome.launcher.controls.BluetoothDevices.icon(device), device.name ?: device.address, when {
+                active -> "Connected"
                 device.bondState == BluetoothDevice.BOND_BONDING -> "Pairing…"
-                recent.contains("bt:${device.address}") -> if (device.bondState == BluetoothDevice.BOND_BONDED) "Recently connected · Paired" else "Previously connected · Tap to pair"
-                device.bondState == BluetoothDevice.BOND_BONDED -> "Paired · Tap to connect"
-                else -> "Available · Tap to pair"
-            }, device.address in connected, app.anihome.launcher.controls.BluetoothDevices.icon(device),
-                if (device.bondState == BluetoothDevice.BOND_BONDED) { anchor -> deviceMenu(anchor, device) } else null) {
+                pendingBluetooth == device.address -> "Connecting…"
+                else -> ""
+            }, active, menu = if (bonded) { anchor -> deviceMenu(anchor, device) } else null) {
                 runCatching {
                     if (device.bondState == BluetoothDevice.BOND_NONE) {
                         bluetooth?.cancelDiscovery()
                         pendingBluetooth = device.address
                         status = if (device.createBond()) "Pairing… Confirm Android's pairing request if prompted." else "Pairing could not start. Search again."
                         render()
-                    } else if (device.bondState == BluetoothDevice.BOND_BONDED) connectBluetooth(device)
+                    } else if (bonded) connectBluetooth(device)
                 }.onFailure { Toast.makeText(activity, "Device unavailable. Search again.", Toast.LENGTH_SHORT).show() }
             }
         }
+        val (active, idle) = devices.partition { it.address in connected }
+        val (paired, nearby) = idle.partition { it.bondState == BluetoothDevice.BOND_BONDED }
+        if (active.isNotEmpty()) listGroup(body).let { group -> active.forEach { add(group, it) } }
+        if (paired.isNotEmpty()) { listLabel(body, "Your devices"); listGroup(body).let { group -> paired.forEach { add(group, it) } } }
+        listLabel(body, "Nearby", scanningBluetooth)
+        // Devices that only broadcast an address are rarely the one you want; they wait behind a row.
+        val named = nearby.filter { !it.name.isNullOrBlank() }
+        val shown = if (showAll) named + (nearby - named.toSet()) else named
+        if (nearby.isEmpty()) { if (!scanningBluetooth) note(body, "Nothing found. Put the device in pairing mode, then search again.") }
+        else listGroup(body).let { group ->
+            shown.forEach { add(group, it) }
+            if (shown.size < nearby.size) moreRow(group, "Show ${nearby.size - shown.size} without a name")
+        }
+        listFooter(body, "Bluetooth")
     }
     /** Saved-network options. Auto-connect needs Android 11+ and Shizuku. */
     private fun wifiMenu(anchor: View, ssid: String) {

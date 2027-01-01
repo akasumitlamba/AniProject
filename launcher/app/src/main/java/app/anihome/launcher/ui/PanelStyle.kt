@@ -9,15 +9,16 @@ internal object PanelStyle {
     private fun changed(key: String) = listeners.toList().forEach { it(key) }
     private fun prefs(context: Context) = context.getSharedPreferences("anihome", Context.MODE_PRIVATE)
     /** Full-screen panel: controls on one side, notifications on the other. */
-    fun wide(context: Context) = !phone(context) && prefs(context).getString("panel_layout", "side") == "wide"
+    fun wide(context: Context) = if (phone(context)) phoneLandscape(context) else prefs(context).getString("panel_layout", "side") == "wide"
+    /** A phone on its side always splits: controls on the left, notifications on the right. */
+    fun phoneLandscape(context: Context) = phone(context) &&
+        context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     /** Phones already fill the screen with the single-column panel; the two-column tablet layout doesn't fit. */
     fun phone(context: Context) = context.resources.configuration.smallestScreenWidthDp < 600
     fun setWide(context: Context, wide: Boolean) { prefs(context).edit().putString("panel_layout", if (wide) "wide" else "side").apply(); changed("panel_layout") }
     /** Off: Android's own notification shade and status bar everywhere, including on Home. */
     fun custom(context: Context) = prefs(context).getBoolean("panel_custom", true)
     fun setCustom(context: Context, on: Boolean) { prefs(context).edit().putBoolean("panel_custom", on).apply(); changed("panel_custom") }
-    /** Expanded controls as wide 2x1 tiles with a second line (default), or the compact round grid. */
-    fun wideTiles(context: Context) = prefs(context).getBoolean("cc_wide_tiles", true)
     fun brightness(context: Context) = prefs(context).getBoolean("cc_show_brightness", true)
     fun volume(context: Context) = prefs(context).getBoolean("cc_show_volume", true)
     fun media(context: Context) = prefs(context).getBoolean("cc_show_media", true)

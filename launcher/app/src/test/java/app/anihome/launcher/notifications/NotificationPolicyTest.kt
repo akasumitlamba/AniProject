@@ -40,4 +40,9 @@ class NotificationPolicyTest {
         val items = listOf(entry("summary", "chat", true), entry("first", "chat"), entry("ongoing", "chat", clear = false))
         assertEquals(listOf("first"), NotificationPolicy.dismissalTargets(items, items.map { it.key }.toSet()))
     }
+    @Test fun androidsOwnBundleIsNeverACard() {
+        val bundle = NotificationPolicy.Entry("bundle", "ranker_group", true, true, automatic = true)
+        assertEquals(setOf("a", "b"), NotificationPolicy.visible(listOf(bundle, entry("a", "one"), entry("b", "two"))))
+        assertTrue(NotificationPolicy.visible(listOf(bundle)).isEmpty())
+    }
 }

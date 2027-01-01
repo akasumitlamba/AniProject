@@ -3,7 +3,6 @@ package app.anihome.launcher.ui
 import android.content.res.ColorStateList
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
@@ -13,48 +12,67 @@ import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import app.anihome.launcher.R
 
-/** Compact opaque surface anchored to the control that opened it; keyboard/D-pad focus is retained. */
+/**
+ * The menu of one thing: headed by its name on its own colour, then what can be done with it.
+ * Anchored to what opened it; keyboard/D-pad focus is retained.
+ */
 object HomeMenu {
     data class Item(val id: Int, val title: String, val icon: Int, val detail: String? = null,
         val checked: Boolean? = null, val drawable: android.graphics.drawable.Drawable? = null,
         /** Inline items render as a compact icon row (with [short] as the caption) above the list. */
-        val inline: Boolean = false, val short: String? = null, val action: () -> Unit)
+        val inline: Boolean = false, val short: String? = null, val action: () -> Unit) {
+        val danger get() = icon == R.drawable.ic_delete
+    }
 
+    private fun tint(item: Item) = if (item.danger) Marquee.CORAL else Marquee.CREAM
+    /** Name on the left, normal app icon on the right, on the colour of what the menu belongs to. */
+    private fun header(context: android.content.Context, title: String, icon: android.graphics.drawable.Drawable?, tone: android.graphics.drawable.Drawable?): View {
+        val color = Marquee.colorOf(tone ?: icon)
+        return LinearLayout(context).apply {
+            setBackgroundColor(color); gravity = Gravity.CENTER_VERTICAL; setPadding(Marquee.dp(context, 16), 0, Marquee.dp(context, 10), 0)
+            addView(Marquee.title(context, title, 19f).apply {
+                setTextColor(Marquee.on(color)); ViewCompat.setAccessibilityHeading(this, true)
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            if (icon != null) addView(ImageView(context).apply {
+                setImageDrawable(icon)
+                if (Marquee.isBare(icon)) {
+                    background = GradientDrawable().apply { setColor(Marquee.CREAM); cornerRadius = Marquee.dp(context, 8).toFloat() }
+                    Marquee.dp(context, 3).let { setPadding(it, it, it, it) }
+                }
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(Marquee.dp(context, 32), Marquee.dp(context, 32)).apply { marginStart = Marquee.dp(context, 12) })
+        }
+    }
     private var active: PopupWindow? = null
     fun dismiss() { active?.dismiss(); active = null }
     fun finishGesture() { active?.let { if (!it.isFocusable) { it.isFocusable = true; it.update() } } }
     /** Show at a touch point (screen coordinates), e.g. a long press on empty Home. */
-    fun showAt(anchor: View, screenX: Int, screenY: Int, title: String, items: List<Item>) =
-        show(anchor, title, items, keepGesture = false, at = android.graphics.Point(screenX, screenY))
-    fun show(anchor: View, title: String, items: List<Item>, keepGesture: Boolean = false, at: android.graphics.Point? = null) {
+    fun showAt(anchor: View, screenX: Int, screenY: Int, title: String, items: List<Item>,
+        icon: android.graphics.drawable.Drawable? = null, tone: android.graphics.drawable.Drawable? = null) =
+        show(anchor, title, items, keepGesture = false, at = android.graphics.Point(screenX, screenY), icon = icon, tone = tone)
+    fun show(anchor: View, title: String, items: List<Item>, keepGesture: Boolean = false, at: android.graphics.Point? = null,
+        /** Shown in the header, which takes its colour from [tone], or from the icon itself. */
+        icon: android.graphics.drawable.Drawable? = null, tone: android.graphics.drawable.Drawable? = null) {
         if (!anchor.isAttachedToWindow || items.isEmpty()) return
         dismiss()
         val context = anchor.context
         fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
-        fun surface(fill: Int, radius: Int = 12) = GradientDrawable().apply {
-            cornerRadius = dp(radius).toFloat(); setColor(fill)
-        }
         val bounds = Rect().also(anchor::getWindowVisibleDisplayFrame)
-        val width = minOf(dp(320), (bounds.width() - dp(24)).coerceAtLeast(dp(180)))
-        val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), dp(6), dp(6), dp(6)) }
-        list.addView(TextView(context).apply {
-            text = title; textSize = 12f; setTextColor(0xffbfc3ca.toInt())
-            setPadding(dp(14), dp(8), dp(14), dp(8))
-            ViewCompat.setAccessibilityHeading(this, true)
-        })
+        val width = minOf(dp(308), (bounds.width() - dp(24)).coerceAtLeast(dp(180)))
+        val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(6)) }
+        list.addView(header(context, title, icon, tone), LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(4) })
         val scroll = ScrollView(context).apply {
-            addView(list); isFillViewport = false
-            background = surface(0xF5191B21.toInt(), 22).apply { setStroke(dp(1), 0x1FFFFFFF) }; clipToOutline = true
+            addView(list); isFillViewport = false; isVerticalScrollBarEnabled = false
+            background = GradientDrawable().apply { setColor(Marquee.DUSK); cornerRadius = dp(4).toFloat() }; clipToOutline = true
         }
         val popup = PopupWindow(scroll, width, ViewGroup.LayoutParams.WRAP_CONTENT, !keepGesture).apply {
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
-            elevation = dp(12).toFloat(); isOutsideTouchable = true; isClippingEnabled = true
+            elevation = dp(20).toFloat(); isOutsideTouchable = true; isClippingEnabled = true
             inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
         }
         // Compact icon actions first, so common actions never need scrolling.
@@ -62,41 +80,36 @@ object HomeMenu {
         if (actions.isNotEmpty()) {
             // Fixed grid so actions line up the same way in every menu, however many there are.
             val columns = if (actions.size > 5) (actions.size + 1) / 2 else 4.coerceAtLeast(actions.size)
-            val row = android.widget.GridLayout(context).apply { columnCount = columns; setPadding(dp(2), 0, dp(2), dp(6)) }
+            val row = android.widget.GridLayout(context).apply { columnCount = columns; setPadding(dp(6), 0, dp(6), 0) }
             actions.forEach { item ->
                 val cell = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-                    setPadding(dp(2), dp(6), dp(2), dp(6)); isClickable = true; isFocusable = true
-                    background = RippleDrawable(ColorStateList.valueOf(0x33ffffff), null, surface(-1, 12))
+                    setPadding(dp(1), dp(10), dp(1), dp(10)); isClickable = true; isFocusable = true
+                    background = Marquee.press(context)
                     contentDescription = item.title; tooltipText = item.title
                     setOnClickListener { popup.dismiss(); item.action() }
                 }
                 cell.addView(ImageView(context).apply {
-                    setImageResource(item.icon); scaleType = ImageView.ScaleType.CENTER
-                    imageTintList = ColorStateList.valueOf(ContextCompat.getColor(context, R.color.text))
-                    background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xff34373d.toInt()) }
+                    setImageResource(item.icon); imageTintList = ColorStateList.valueOf(tint(item))
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }, LinearLayout.LayoutParams(dp(44), dp(44)))
+                }, LinearLayout.LayoutParams(dp(26), dp(26)))
                 cell.addView(TextView(context).apply {
                     text = item.short ?: item.title; textSize = 11f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-                    gravity = Gravity.CENTER; setTextColor(0xffd0d3d8.toInt())
+                    gravity = Gravity.CENTER; setTextColor(if (item.danger) Marquee.CORAL else Marquee.CREAM)
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
                 row.addView(cell, android.widget.GridLayout.LayoutParams(android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED),
                     android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f)).apply { this.width = 0 })
             }
             list.addView(row, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
-            if (actions.size < items.size) list.addView(View(context).apply { setBackgroundColor(0x22ffffff) },
-                LinearLayout.LayoutParams(-1, dp(1)).apply { setMargins(dp(10), 0, dp(10), dp(4)) })
         }
         items.filterNot { it.inline }.forEach { item ->
             val row = LinearLayout(context).apply {
                 id = View.generateViewId()
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = dp(52); setPadding(dp(6), dp(6), dp(10), dp(6))
+                minimumHeight = dp(52); setPadding(dp(10), dp(4), dp(14), dp(4))
                 isClickable = true; isFocusable = true; isSelected = item.checked == true
-                background = RippleDrawable(ColorStateList.valueOf(0x33ffffff),
-                    ContextCompat.getDrawable(context, R.drawable.bg_home_menu_row), surface(-1, 12))
+                background = Marquee.press(context, if (item.checked == true) android.graphics.drawable.ColorDrawable(0x14FFF6E6) else null)
                 contentDescription = listOfNotNull(item.title, item.detail).joinToString(", ")
                 item.checked?.let { ViewCompat.setStateDescription(this, if (it) "On" else "Off") }
                 setOnClickListener { popup.dismiss(); item.action() }
@@ -117,7 +130,7 @@ object HomeMenu {
             }, LinearLayout.LayoutParams(dp(40), dp(40)))
             else if (item.icon != 0) row.addView(ImageView(context).apply {
                 setImageResource(item.icon)
-                imageTintList = ColorStateList.valueOf(ContextCompat.getColor(context, if (item.checked == true) R.color.cyan else R.color.text))
+                imageTintList = ColorStateList.valueOf(if (item.checked == true) Marquee.EMBER else tint(item))
                 setPadding(dp(8), dp(8), dp(8), dp(8))
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }, LinearLayout.LayoutParams(dp(40), dp(40)))
@@ -125,18 +138,18 @@ object HomeMenu {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(6), 0, dp(6), 0)
                 addView(TextView(context).apply {
                     text = item.title; textSize = 15f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-                    setTextColor(ContextCompat.getColor(context, R.color.text))
+                    setTextColor(tint(item))
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 })
                 item.detail?.let { detail -> addView(TextView(context).apply {
                     text = detail; textSize = 11f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-                    setTextColor(ContextCompat.getColor(context, R.color.muted))
+                    setTextColor(Marquee.HAZE)
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }) }
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             if (item.checked != null) row.addView(ImageView(context).apply {
                 if (item.checked) setImageResource(R.drawable.ic_check)
-                imageTintList = ColorStateList.valueOf(ContextCompat.getColor(context, R.color.cyan))
+                imageTintList = ColorStateList.valueOf(Marquee.EMBER)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }, LinearLayout.LayoutParams(dp(20), dp(20)))
             list.addView(row, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))

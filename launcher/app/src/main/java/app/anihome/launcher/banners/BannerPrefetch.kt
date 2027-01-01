@@ -5,6 +5,7 @@ import app.anihome.launcher.data.InstalledApps
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -52,9 +53,9 @@ object BannerPrefetch {
             runCatching {
                 val repository = BannerRepository(app)
                 val catalog = repository.catalog()
-                InstalledApps.list(app).mapNotNull { AutomaticBannerPolicy.match(catalog, it.packageName) }.distinct().forEach { entry ->
-                    runCatching { repository.image(entry, allowNetwork = true) }
-                }
+                InstalledApps.list(app).mapNotNull { AutomaticBannerPolicy.match(catalog, it.packageName) }.distinct().map { entry ->
+                    launch { runCatching { repository.image(entry, allowNetwork = true) } }
+                }.joinAll()
                 prefs.edit().putLong("swept_at", now).apply()
             }
         }

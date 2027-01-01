@@ -166,21 +166,49 @@ internal class SettingsPanel(private val activity: AppCompatActivity, private va
      * a row of chips). The section's [preview], if any, redraws to show the pick.
      */
     fun options(parent: LinearLayout, title: String, options: List<String>, initial: Int, preview: LivePreview? = null, changed: (Int) -> Unit) {
-        parent.addView(label(title, 15f).apply { setTextColor(0xFFE6E8EE.toInt()); setPadding(dp(12), dp(12), dp(12), dp(6)) })
         val pick: (Int) -> Unit = { changed(it); preview?.update() }
         val selected = initial.coerceIn(options.indices)
-        if (options.size <= 4) {
-            val group = MaterialUi.segmented(activity, options, selected, pick).apply { contentDescription = title }
-            parent.addView(group, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), 0, dp(12), dp(6)) })
-        } else {
-            val chips = MaterialUi.chipGroup(activity).apply { contentDescription = title }
-            options.forEachIndexed { index, name ->
-                chips.addView(MaterialUi.filterChip(activity, name).apply { id = View.generateViewId(); tag = index; isCheckedIconVisible = false; isChecked = index == selected })
+        if (options.size > 3) { dropdown(parent, title, options, selected, pick); return }
+        parent.addView(label(title, 15f).apply { setTextColor(0xFFE6E8EE.toInt()); setPadding(dp(12), dp(12), dp(12), dp(6)) })
+        val group = MaterialUi.segmented(activity, options, selected, pick).apply { contentDescription = title }
+        parent.addView(group, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), 0, dp(12), dp(6)) })
+    }
+    /** A choice among many (numbers, durations): one row showing the value, opening a dropdown list. */
+    private fun dropdown(parent: LinearLayout, title: String, options: List<String>, selected: Int, pick: (Int) -> Unit) {
+        var current = selected
+        val row = row(parent)
+        val text = titled(title, options[current])
+        row.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
+        val chip = TextView(activity).apply {
+            this.text = options[current]; textSize = 14f; setTextColor(0xFFE6E8EE.toInt()); gravity = Gravity.CENTER_VERTICAL
+            setCompoundDrawablesWithIntrinsicBounds(0, 0, R.drawable.ic_expand_more, 0); compoundDrawablePadding = dp(6)
+            compoundDrawableTintList = ColorStateList.valueOf(0xFFBBBBBB.toInt())
+            setPadding(dp(14), dp(8), dp(10), dp(8))
+            background = android.graphics.drawable.GradientDrawable().apply { setColor(0x14FFFFFF); cornerRadius = dp(18).toFloat(); setStroke(dp(1), 0x26FFFFFF) }
+        }
+        row.addView(chip)
+        (text.findViewWithTag<View>("detail"))?.visibility = View.GONE
+        row.contentDescription = "$title, ${options[current]}"
+        row.isFocusable = true
+        row.setOnClickListener {
+            val popup = androidx.appcompat.widget.ListPopupWindow(MaterialUi.themed(activity))
+            popup.anchorView = chip
+            popup.setAdapter(object : android.widget.ArrayAdapter<String>(activity, android.R.layout.simple_list_item_1, options) {
+                override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View =
+                    (super.getView(position, convertView, parent) as TextView).apply {
+                        setTextColor(if (position == current) MaterialUi.PRIMARY else 0xFFE6E8EE.toInt()); textSize = 15f
+                        setPadding(dp(18), 0, dp(18), 0); minHeight = dp(48)
+                    }
+            })
+            popup.setBackgroundDrawable(android.graphics.drawable.GradientDrawable().apply { setColor(MaterialUi.SURFACE_CONTAINER); cornerRadius = dp(16).toFloat() })
+            popup.width = maxOf(dp(180), chip.width); popup.isModal = true
+            popup.setDropDownGravity(Gravity.END)
+            popup.setOnItemClickListener { _, _, position, _ ->
+                popup.dismiss()
+                if (position != current) { current = position; chip.text = options[position]; row.contentDescription = "$title, ${options[position]}"; pick(position) }
             }
-            chips.setOnCheckedStateChangeListener { group, ids -> ids.firstOrNull()?.let { pick(group.findViewById<View>(it).tag as Int) } }
-            parent.addView(android.widget.HorizontalScrollView(activity).apply {
-                isHorizontalScrollBarEnabled = false; clipToPadding = false; setPadding(dp(12), 0, dp(12), dp(6)); addView(chips)
-            }, LinearLayout.LayoutParams(-1, -2))
+            popup.show()
+            popup.listView?.setSelection(current)
         }
     }
     fun radios(parent: LinearLayout, values: List<String>, initial: Int, changed: (Int) -> Unit) {

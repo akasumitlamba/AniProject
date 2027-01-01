@@ -17,6 +17,7 @@ with zipfile.ZipFile(Path(os.environ.get('ANIBRAVE_UPSTREAM_APK',str(BASE/'downl
     native=[name for name in original.namelist() if name.startswith('lib/') and name.endswith('.so')]
     for name in native:
         assert hashlib.sha256(original.read(name)).digest()==hashlib.sha256(result.read(name)).digest(),f'Native library changed: {name}'
-    assert 'classes8.dex' in result.namelist()
+    dex={name for name in result.namelist() if name.startswith('classes') and name.endswith('.dex')}
+    assert dex=={'classes.dex'}|{f'classes{n}.dex' for n in range(2,len(dex)+1)},f'Gap in code files: {sorted(dex)}'
     assert result.testzip() is None
 print(f'Packaged {out.name}; verified {len(native)} unchanged Brave native libraries')

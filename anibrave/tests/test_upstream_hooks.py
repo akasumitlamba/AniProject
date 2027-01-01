@@ -21,11 +21,14 @@ request-notification-permission
 class ShortcutBootstrapTest(unittest.TestCase):
     def test_bootstrap_follows_native_initialization(self):
         call='    invoke-super {p0}, Lorg/chromium/chrome/browser/customtabs/CustomTabActivity;->P3()V'
-        patched=bootstrap_shortcut_controls(call+'\n    return-void')
+        patched=bootstrap_shortcut_controls(call+'\n    return-void','P3')
         self.assertLess(patched.index('invoke-super'),patched.index('->shortcutReady('))
         self.assertLess(patched.index('->shortcutReady('),patched.index('return-void'))
     def test_changed_native_callback_fails_closed(self):
-        with self.assertRaises(RuntimeError):bootstrap_shortcut_controls('changed engine')
+        with self.assertRaises(RuntimeError):bootstrap_shortcut_controls('changed engine','P3')
+    def test_renamed_callback_fails_closed(self):
+        call='    invoke-super {p0}, Lorg/chromium/chrome/browser/customtabs/CustomTabActivity;->P3()V'
+        with self.assertRaises(RuntimeError):bootstrap_shortcut_controls(call,'s3')
 
 class NativeInitializationTest(unittest.TestCase):
     def test_pinned_server_slot(self):

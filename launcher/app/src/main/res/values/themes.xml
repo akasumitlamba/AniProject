@@ -9,8 +9,8 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="o_mr1">shortEdges</item>
-        <item name="colorPrimary">@color/cyan</item>
-        <item name="colorOnPrimary">@color/ink</item>
+        <item name="colorPrimary">@color/primary</item>
+        <item name="colorOnPrimary">@color/on_primary</item>
         <item name="colorSecondary">@color/accent</item>
         <item name="colorSurface">@color/ink_soft</item>
         <item name="colorOnSurface">@color/text</item>
@@ -36,15 +36,34 @@
         <item name="android:colorBackground">@color/ink</item>
     </style>
 
+    <!-- Popups: the same raised surface, 28dp corners and accent everywhere (Material 3). -->
     <style name="Theme.AniHome.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
-        <item name="colorSurface">@color/ink_soft</item>
-        <item name="colorPrimary">@color/cyan</item>
+        <item name="colorSurface">@color/surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/surface_container</item>
+        <item name="colorOnSurface">@color/on_surface</item>
+        <item name="colorOnSurfaceVariant">@color/on_surface_variant</item>
+        <item name="colorPrimary">@color/primary</item>
+        <item name="colorOnPrimary">@color/on_primary</item>
+        <item name="android:backgroundDimAmount">0.5</item>
         <item name="shapeAppearanceOverlay">@style/ShapeAppearance.AniHome.Dialog</item>
+        <item name="materialAlertDialogTitleTextStyle">@style/AniHome.DialogTitle</item>
+        <item name="buttonBarPositiveButtonStyle">@style/AniHome.DialogButton</item>
+        <item name="buttonBarNegativeButtonStyle">@style/AniHome.DialogButton</item>
+        <item name="buttonBarNeutralButtonStyle">@style/AniHome.DialogButton</item>
     </style>
 
     <style name="ShapeAppearance.AniHome.Dialog" parent="">
         <item name="cornerFamily">rounded</item>
-        <item name="cornerSize">24dp</item>
+        <item name="cornerSize">28dp</item>
+    </style>
+    <style name="AniHome.DialogTitle" parent="MaterialAlertDialog.Material3.Title.Text">
+        <item name="android:textSize">22sp</item>
+        <item name="android:textColor">@color/on_surface</item>
+    </style>
+    <style name="AniHome.DialogButton" parent="Widget.Material3.Button.TextButton.Dialog">
+        <item name="android:textColor">@color/primary</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">15sp</item>
     </style>
 
     <style name="Widget.AniHome.IconButton" parent="Widget.Material3.Button.IconButton">

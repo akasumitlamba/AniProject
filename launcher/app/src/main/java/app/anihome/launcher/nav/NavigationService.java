@@ -101,6 +101,7 @@ public class NavigationService extends AccessibilityService implements DisplayMa
             if (home != null && home.activityInfo != null) homePackage = home.activityInfo.packageName;
             windowBinder = ((IInterface) Class.forName("android.view.WindowManagerGlobal").getMethod("getWindowManagerService").invoke(null)).asBinder();
             Settings.Global.putInt(getContentResolver(), TCL_NAVIGATION, 2);
+            AccessibilityKeeper.remember(this, AccessibilityKeeper.INSTANCE.getNAVIGATION(), true);
             // Shizuku's binder lives in AniHome's main process; ask for a copy for this one.
             new Thread(() -> {
                 try { rikka.shizuku.ShizukuProvider.requestBinderForNonProviderProcess(this); }
@@ -172,7 +173,9 @@ public class NavigationService extends AccessibilityService implements DisplayMa
         handler.post(this::refresh);
     }
 
-    @Override public boolean onUnbind(Intent intent) { stop(); return super.onUnbind(intent); }
+    // Unbinding while the process lives means the user (or AniHome) turned gestures off; an update
+    // kills the process instead, so the choice survives it (see AccessibilityKeeper).
+    @Override public boolean onUnbind(Intent intent) { AccessibilityKeeper.remember(this, AccessibilityKeeper.INSTANCE.getNAVIGATION(), false); stop(); return super.onUnbind(intent); }
     @Override public void onDestroy() { stop(); super.onDestroy(); }
 
     /** (Re)creates the handle and the edge strip for the current screen size and rotation. */

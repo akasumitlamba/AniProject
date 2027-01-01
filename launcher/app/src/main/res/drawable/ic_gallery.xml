@@ -1,1 +1,5 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M3,3h18v18h-18zM5,17l4,-5 3,4 3,-3 4,4zM7,6a2,2 0,1 0,0 4a2,2 0,1 0,0 -4" /></vector>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <!-- One fine line, soft corners (docs/design-language.md, Icons). -->
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M6.5,4.5h11a3,3 0,0 1,3 3v9a3,3 0,0 1,-3 3h-11a3,3 0,0 1,-3 -3v-9a3,3 0,0 1,3 -3z M4,16.6l3.6,-3.4a2,2 0,0 1,2.8 0l6.4,6 M13.8,16.2l1.4,-1.3a2,2 0,0 1,2.7 0l2.4,2.2" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M14.3,8.9a1.3,1.3 0,1 1,2.6 0a1.3,1.3 0,1 1,-2.6 0z" />
+</vector>

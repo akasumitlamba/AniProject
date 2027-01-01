@@ -79,6 +79,14 @@ internal class WallpaperCropView(context: Context, private val screenShort: Int,
         frames.values.forEach { it.cx = image.width / 2f; it.cy = image.height / 2f; it.zoom = 1f }
         layoutImage(); invalidate()
     }
+    /** Swaps in a sharper copy of the same picture, keeping the frames where the user put them. */
+    fun sharpen(image: Bitmap) {
+        val old = bitmap ?: return setImage(image)
+        val k = image.width.toFloat() / old.width
+        frames.values.forEach { it.cx *= k; it.cy *= k }
+        bitmap = image
+        layoutImage(); invalidate()
+    }
     fun reset() { bitmap?.let { b -> frames.getValue(orientation).apply { cx = b.width / 2f; cy = b.height / 2f; zoom = 1f } }; invalidate() }
 
     /** The chosen area in image pixels for one orientation. */
@@ -157,7 +165,7 @@ internal class WallpaperCropView(context: Context, private val screenShort: Int,
     override fun performClick(): Boolean { super.performClick(); return true }
 
     companion object {
-        const val PORTRAIT_COLOR = 0xFFA8C7FA.toInt()
-        const val LANDSCAPE_COLOR = 0xFFFFB68A.toInt()
+        const val PORTRAIT_COLOR = 0xFFFFF6E6.toInt()
+        const val LANDSCAPE_COLOR = 0xFFFF9A62.toInt()
     }
 }

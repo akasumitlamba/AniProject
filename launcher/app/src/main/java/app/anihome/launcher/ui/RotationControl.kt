@@ -26,8 +26,19 @@ internal object RotationControl {
         if ((oldAuto == 1) == automatic) return true
         val oldAngle = Settings.System.getInt(resolver, Settings.System.USER_ROTATION, 0)
         return runCatching {
-            if (!automatic) check(Settings.System.putInt(resolver, Settings.System.USER_ROTATION, currentAngle(activity)))
-            check(Settings.System.putInt(resolver, Settings.System.ACCELEROMETER_ROTATION, if (automatic) 1 else 0))
+            if (!automatic) {
+                val angle = currentAngle(activity)
+                check(Settings.System.putInt(resolver, Settings.System.USER_ROTATION, angle))
+                // Hold the angle on screen first (AniHome's rotation lock), then turn auto-rotate
+                // off; otherwise some tablets flash their default landscape in between.
+                activity.sendBroadcast(android.content.Intent(app.anihome.launcher.nav.RotationLock.ACTION_PRELOCK)
+                    .setPackage(activity.packageName).putExtra(app.anihome.launcher.nav.RotationLock.EXTRA_ROTATION, angle))
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    runCatching { Settings.System.putInt(resolver, Settings.System.ACCELEROMETER_ROTATION, 0) }
+                }, 150)
+                return true
+            }
+            check(Settings.System.putInt(resolver, Settings.System.ACCELEROMETER_ROTATION, 1))
             true
         }.getOrElse {
             // A rejected write must not leave half of a rotation change applied.

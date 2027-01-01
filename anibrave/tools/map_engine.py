@@ -26,6 +26,8 @@ TAB_MODEL = 'org/chromium/chrome/browser/tabmodel/TabModel'
 LOAD_PARAMS = 'org/chromium/content_public/browser/LoadUrlParams'
 TABBED = 'org/chromium/chrome/browser/ChromeTabbedActivity'
 CONTROL = 'org/chromium/chrome/browser/toolbar/top/ToolbarControlContainer'
+FULLSCREEN = 'org/chromium/chrome/browser/customtabs/FullScreenCustomTabActivity'
+CUSTOM_TAB = 'org/chromium/chrome/browser/customtabs/CustomTabActivity'
 DEVTOOLS = 'org/chromium/chrome/browser/DevToolsServer'
 
 
@@ -252,6 +254,14 @@ def resolve(old_symbols, old_dir, new_dir):
     sel = re.search(r'const/4 v3, (0x\w+)', n.text(DEVTOOLS).split('LJ/N;->VJZZ')[0].rsplit('.method public final a()V', 1)[1])
     out['jni.devtoolsSetEnabledSelector'] = int(sel[1], 16)
 
+    # Fullscreen sites: the native-ready override that also builds Brave's floating exit button.
+    text = n.text(FULLSCREEN)
+    ready = [name for name, body in re.findall(r'(?ms)^\.method public final (\w+)\(\)V\n(.*?)^\.end method', text)
+             if f'invoke-super {{p0}}, L{CUSTOM_TAB};->{name}()V' in body and 'new-instance v5, Landroid/widget/ImageView;' in body]
+    if len(ready) != 1:
+        raise MappingError(f'Fullscreen native-ready callback is ambiguous: {ready}')
+    out['fullscreen.ready'] = ready[0]
+
     # Toolbar strip path: ToolbarControlContainer.z -> compositor -> transition -> controller.
     def follow(old_cls, new_cls, key):
         name, old_t, new_t = m.field(old_cls, new_cls, s[key])
@@ -270,8 +280,13 @@ def resolve(old_symbols, old_dir, new_dir):
     out['controller.update'] = m.method(*ctrl, s['controller.update'], 'Z')[0]
     owner = follow(*ctrl, 'controller.owner')
     layer = follow(*owner, 'owner.layer')
-    out['layer.flags'] = m.field(*layer, s['layer.flags'])[0]
     out['layer.setVisible'] = m.method(*layer, s['layer.setVisible'], 'IZ')[0]
+    # The flag holder is whichever field setVisible reads; a neighbour can look just like it.
+    body = re.search(r'(?ms)^\.method [^\n]*\b' + re.escape(out['layer.setVisible']) + r'\(IZ\)V\n(.*?)^\.end method', n.text(layer[1]))
+    reads = re.findall(r'iget-object \w+, p0, L' + re.escape(layer[1]) + r';->(\w+):', body[1]) if body else []
+    if len(reads) != 1:
+        raise MappingError(f'Strip layer flags are ambiguous: {reads}')
+    out['layer.flags'] = reads[0]
     out['gurl.spec'] = m.field('org/chromium/url/GURL', 'org/chromium/url/GURL', s['gurl.spec'])[0]
     for key in ['res.layout.toolbar', 'res.layout.toolbarTablet']:
         out[key] = layout(Path(old_dir), Path(new_dir), s[key])
@@ -280,7 +295,18 @@ def resolve(old_symbols, old_dir, new_dir):
 
 
 def _res_norm(text):
-    return re.sub(r'APKTOOL_RENAMED_0x[0-9a-f]+', 'R', text)
+    """Layout content only: not renamed ids, XML prefixes or whitespace, nor our own added button.
+
+    The current engine's tree has been through prepare.py, which rewrites the prefixes and adds
+    AniBrave's button; a fresh apktool decode has neither.
+    """
+    text = re.sub(r'<ImageButton [^>]*@\+id/anibrave_features[^>]*/>', '', text)
+    text = re.sub(r'<\?xml[^>]*\?>|\s+xmlns:\w+="[^"]*"', '', text)
+    text = re.sub(r'\s+/?>', lambda m: m[0].strip(), text)
+    text = re.sub(r'(?<=\s)(?:android|n0):(?=\w+=)', 'a:', text)
+    text = re.sub(r'(?<=\s)(?:app|ns?[1-9]\d*):(?=\w+=)', 'x:', text)
+    text = re.sub(r'\s+', ' ', text)
+    return re.sub(r'APKTOOL_RENAMED_0x[0-9a-f]+', 'R', text).strip()
 
 
 def layout(old_dir, new_dir, name):
@@ -356,7 +382,7 @@ def main():
     for note in notes:
         print('note:', note)
     for key in sorted(mapped):
-        flag = '' if mapped[key] == old['symbols'][key] else f'   (was {old["symbols"][key]})'
+        flag = '' if mapped[key] == old['symbols'].get(key) else f'   (was {old["symbols"].get(key)})'
         print(f'{key:32} {mapped[key]}{flag}')
     result = {'schema': 1, 'engine': args.tag, 'symbols': dict(sorted(mapped.items()))}
     if args.write:

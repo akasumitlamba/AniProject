@@ -131,6 +131,14 @@ class TileStore(context: Context, private val databaseOverride: android.database
         db.update(TABLE, ContentValues().apply { put("label", label.trim().take(200)) }, "id=?", arrayOf(id.toString()))
     }
 
+    fun setUrl(id: Long, url: String) {
+        require(url.startsWith("https://", true) || url.startsWith("http://", true))
+        db.update(TABLE, ContentValues().apply { put("url", url.take(2048)) }, "id=?", arrayOf(id.toString()))
+    }
+
+    fun addedAt(id: Long): Long = db.query(TABLE, arrayOf("created_at"), "id=?", arrayOf(id.toString()), null, null, null)
+        .use { if (it.moveToFirst()) it.getLong(0) else 0L }
+
     fun setIcon(id: Long, iconPath: String?, color: Int?) {
         val values = ContentValues().apply {
             put("icon_path", iconPath)
@@ -189,6 +197,7 @@ class TileStore(context: Context, private val databaseOverride: android.database
             app.getSystemService(android.content.pm.LauncherApps::class.java).pinShortcuts(removed.packageName!!, remaining, user)
         }
         db.delete(TABLE, "id=?", arrayOf(id.toString()))
+        SiteLinks.forget(app, removed)
         if (!preserveAssets) discardAssets(removed)
     }
 

@@ -1,8 +1,8 @@
 # AniBrave
 
-Personal Android browser based on the official Brave 1.99.57 ARM64 APK (Chromium 157.0.8103.79). Install identity: `app.anibrave.main`. Launcher name: **AniBrave**. This installs alongside official Brave. AniBrowser Full (Firefox/GeckoView) and Lite have been removed from this repository. It has an independent profile: cookies are shared between AniBrave tabs and its shortcuts, not imported from other installed browsers.
+Personal Android browser based on the official Brave 1.101.68 ARM64 APK (Chromium 159.0.8154.113). Install identity: `app.anibrave.main`. Launcher name: **AniBrave**. This installs alongside official Brave. AniBrowser Full (Firefox/GeckoView) and Lite have been removed from this repository. It has an independent profile: cookies are shared between AniBrave tabs and its shortcuts, not imported from other installed browsers.
 
-The native engine and Shields libraries remain byte-for-byte identical to the verified upstream APK. This is a locally compiled Java/JavaScript customization and repackaging of that APK, not a full Chromium source build. It uses a separate personal signing key. A daily GitHub Actions check prepares draft engine-upgrade proposals; compatibility testing, signing and installation remain explicit steps (see [engine updates](docs/engine-updates.md)). It is an experimental personal build; physical tablet startup and settings application have been checked, but universal streaming compatibility is not claimed.
+The native engine and Shields libraries remain byte-for-byte identical to the verified upstream APK. This is a locally compiled Java/JavaScript customization and repackaging of that APK, not a full Chromium source build. It uses a separate personal signing key. Compatibility testing, signing and installation remain explicit steps (see [engine updates](docs/engine-updates.md)). It is an experimental personal build; physical tablet startup and settings application have been checked, but universal streaming compatibility is not claimed.
 
 ## Included scope
 
@@ -35,11 +35,11 @@ Website players may resist speed changes, and native/closed-shadow/DRM-controlle
 
 Requires Java 17, Node, Python, `gh`, and the workspace Android SDK 37.1/build-tools 37.0.0. The script pins and checks upstream APK/tool hashes, compiles the feature module, assembles five narrowly scoped integration hooks, rewrites install-identity string constants through dexlib2, rebuilds Android resources, retains all original native libraries, aligns and signs the APK, and verifies the result. Set `ANIBRAVE_KEYSTORE` to your private existing keystore and supply signing passwords through environment variables (see below). Preserve that signing identity for future updates. Signing files and downloaded binaries are ignored by Git.
 
-Output: `output/anibrave/AniBrave-1.0.0-arm64-v8a.apk`, plus `verification.json` and `SHA256SUMS.txt`. Minimum Android version: Android 10. Only this ARM64 build is intended for delivery.
+Output: `output/anibrave/AniBrave-1.2.0-arm64-v8a.apk`, plus `verification.json` and `SHA256SUMS.txt`. Minimum Android version: Android 10. Only this ARM64 build is intended for delivery.
 
 ## Validation and limits
 
-The controller suite includes JavaScript checks plus Java resume/site/HTTP, identity, reminder and layout policies. It covers native rate synchronization, replacement videos, bounded recovery, stale choices, private URL exclusion, preserved fullscreen controls and gestures. APK signature, 16 KiB library alignment, APK integrity, all eight DEX checksums and all five original native-library hashes are checked.
+The controller suite includes JavaScript checks plus Java resume/site/HTTP, identity, reminder and layout policies. It covers native rate synchronization, replacement videos, bounded recovery, stale choices, private URL exclusion, preserved fullscreen controls and gestures. APK signature, 16 KiB library alignment, APK integrity, every DEX checksum and all five original native-library hashes are checked.
 
 The original page-control connection waited for EOF on Chromium's persistent HTTP connection, preventing any settings from being applied. The response reader now consumes exactly Content-Length bytes, including partial reads, with size and truncation checks. Browser-level events without a page session no longer trigger a null-key lookup and reconnect. Target URL changes update saved settings. Diagnostic logs report connection and protocol failures without logging page contents.
 
@@ -51,16 +51,16 @@ The internal controller uses Chromium's DevTools protocol through an abstract Un
 
 ## Upstream and notices
 
-- [Brave 1.99.57 release](https://github.com/brave/brave-browser/releases/tag/v1.99.57)
-- [Corresponding Brave source](https://github.com/brave/brave-core/tree/v1.99.57)
-- [Chromium source](https://chromium.googlesource.com/chromium/src/+/157.0.8103.79/)
-- [Brave source license](https://github.com/brave/brave-core/blob/v1.99.57/LICENSE)
+- [Brave 1.101.68 release](https://github.com/brave/brave-browser/releases/tag/v1.101.68)
+- [Corresponding Brave source](https://github.com/brave/brave-core/tree/v1.101.68)
+- [Chromium source](https://chromium.googlesource.com/chromium/src/+/159.0.8154.113/)
+- [Brave source license](https://github.com/brave/brave-core/blob/v1.101.68/LICENSE)
 
 Existing native and browser notices are retained in the app. Customization sources in this folder are MPL-2.0. AniBrave is independent and is not an official Brave Software product. Brave, Chromium, apktool, smali/dexlib2 and their dependencies retain their respective licenses and trademarks.
 
 ## Local anime history
 
-Tracking belongs to AniBrave. Updates preserve the browser profile when signed with the same identity. See [TRACKING.md](TRACKING.md) for progress gating, cross-site reminders, local import, privacy, build verification and acceptance limits. The current shared release is 1.0.0 (Brave 1.98.60), versionCode 429705625. This engine update retains local per-episode continuation, conservative cross-site search, timestamp/speed restoration and the editable episode archive.
+Tracking belongs to AniBrave. Updates preserve the browser profile when signed with the same identity. See [TRACKING.md](TRACKING.md) for progress gating, cross-site reminders, local import, privacy, build verification and acceptance limits. The current release is 1.2.0 (Brave 1.101.68), versionCode 430106805. This engine update retains local per-episode continuation, conservative cross-site search, timestamp/speed restoration and the editable episode archive.
 
 ## Episode reminders and protected playback
 

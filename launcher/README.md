@@ -31,7 +31,7 @@ Direct radio operations use an optional, narrowly scoped Shizuku service. Androi
 
 ## Artwork and local data
 
-Long-press a banner → Choose tile image to use Gallery, crop artwork, or browse the [bundled Banner Store](../banners/README.md). The store contains 177 named banners, supports search/preview, and applies only after confirmation. Offline use requires no account. Explicit Refresh requests the public AniProject catalog anonymously. No account or token is needed, and credentials from earlier private-catalog builds are discarded.
+Long-press a banner → Choose tile image to use Gallery, crop artwork, or browse the [bundled Banner Store](../banners/README.md). The store contains 573 named banners, supports search/preview, and applies only after confirmation. Offline use requires no account. Explicit Refresh requests the public AniProject catalog anonymously. No account or token is needed, and credentials from earlier private-catalog builds are discarded.
 
 Notification counts, app frequencies, connection recency, tiles and notes stay local. Scan lists and Wi-Fi passwords are not persisted by AniHome. Android manages saved Wi-Fi credentials. Recent files use MediaStore and previously authorized document folders; the app requests access only when needed.
 

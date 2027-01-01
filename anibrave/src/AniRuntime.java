@@ -54,7 +54,6 @@ public final class AniRuntime {
     /** The window that owns the rail. The rail lives as long as that window, not just while resumed. */
     private static WeakReference<Activity> verticalTabsOwner=new WeakReference<>(null);
     private static String status="Connecting to the browser…";
-    private static final double[] RATES={0.5,0.75,1,1.25,1.5,1.75,2,2.5,3,4};
     private static final Runnable HIDE=()->{if(tools!=null)tools.dismiss();collapseShortcutTools();if(shortcutTools!=null)shortcutTools.setVisibility(View.GONE);};
 
     private AniRuntime() {}
@@ -370,16 +369,12 @@ public final class AniRuntime {
     }
     private static String requireSite(Activity a){String site=SiteKey.of(currentUrl());if(site.isEmpty())Toast.makeText(a,"Open a website first",Toast.LENGTH_SHORT).show();return site;}
     private static void speed(Activity a){
-        String site=requireSite(a);if(site.isEmpty())return;HIDE.run();int selected=2;
+        String site=requireSite(a);if(site.isEmpty())return;HIDE.run();
         float saved=context.getSharedPreferences("anibrave_sites",0).getFloat("rate:"+site,1);
-        java.util.ArrayList<Double> values=new java.util.ArrayList<>();for(double r:RATES)values.add(r);
-        if(PlaybackSettings.valid(saved)&&values.stream().noneMatch(r->Math.abs(r-saved)<.001)){values.add((double)saved);java.util.Collections.sort(values);}
-        String[] labels=new String[values.size()];
-        for(int i=0;i<values.size();i++){labels[i]=String.format(java.util.Locale.ROOT,"%.2f",values.get(i)).replaceAll("0+$", "").replaceAll("\\.$", "")+"×";if(Math.abs(saved-values.get(i))<.001)selected=i;}
-        new AlertDialog.Builder(a,android.R.style.Theme_Material_Dialog_Alert).setTitle("Playback speed · "+site).setSingleChoiceItems(labels,selected,(dialog,index)->{
-            PlaybackSettings.set(context,site,values.get(index));
-            EngineClient e=engine;if(e!=null)IO.execute(()->e.refresh(site,false));dialog.dismiss();
-        }).setNegativeButton("Close",null).setNeutralButton("Status",(d,w)->Toast.makeText(a,status,Toast.LENGTH_LONG).show()).show();
+        SpeedPanel.show(a,site,PlaybackSettings.valid(saved)?saved:1,"Connected".equals(status)?null:status,rate->{
+            PlaybackSettings.set(context,site,rate);
+            EngineClient e=engine;if(e!=null)IO.execute(()->e.refresh(site,false));
+        });
     }
     private static void buffering(Activity a){
         HIDE.run();android.content.SharedPreferences prefs=a.getSharedPreferences("anibrave_ui",0);

@@ -2,10 +2,11 @@ package app.anihome.launcher.notifications
 
 /** Ongoing notifications stay; a group summary is redundant only when children are present. */
 internal object NotificationPolicy {
-    data class Entry(val key: String, val group: String?, val summary: Boolean, val clearable: Boolean)
+    data class Entry(val key: String, val group: String?, val summary: Boolean, val clearable: Boolean, val automatic: Boolean = false)
     fun visible(items: List<Entry>): Set<String> {
         val childGroups = items.filter { !it.summary }.mapNotNull { it.group }.toSet()
-        return items.filter { !it.summary || it.group !in childGroups }.map { it.key }.toSet()
+        // Android's own bundle of one app's notifications is always an empty card: never show it.
+        return items.filter { !it.summary || !it.automatic && it.group !in childGroups }.map { it.key }.toSet()
     }
     /** Cancel a hidden summary along with its final dismissed child, avoiding a ghost group card. */
     fun dismissalTargets(items: List<Entry>, requested: Set<String>): List<String> {

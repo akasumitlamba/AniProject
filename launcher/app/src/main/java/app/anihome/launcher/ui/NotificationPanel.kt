@@ -53,15 +53,28 @@ internal class NotificationPanel(private val activity: AppCompatActivity, settin
     fun dismissNow() { instantDismiss = true; runCatching { dialog?.dismiss() }; instantDismiss = false }
     fun resume() { if (quickSettings.consumeReturn()) show(restoreSection = true) }
     fun onConfigurationChanged() {
+        // Turning a phone (portrait ↔ landscape) switches between the stacked and the split layout.
+        screenBlur?.remove() // Taken for the other orientation.
+        if (isShowing && PanelStyle.wide(activity) != builtWide) { rebuild(); return }
         dialog?.window?.let { quickSettings.resize(SidePanelLayout.apply(activity, it, rightSide, PanelStyle.wide(activity)).height) }
     }
+    /** Whether the open panel was built split (full screen, or a phone on its side). */
+    private var builtWide = false
     private fun dp(n: Int) = ArtworkUi.dp(activity, n)
     fun setAutomaticRotation(automatic: Boolean) = quickSettings.setAutomaticRotation(automatic)
+    /** The panel's controls without the panel, for the dock's shortcuts. */
+    fun dockControls(): ControlCenter = ControlCenter(activity, quickSettings, {}, { showSettings() })
     /** Settings now live in the AniHome Settings app. */
     fun showSettings() { dismiss(); activity.startActivity(Intent(activity, HomeSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     fun show(direction: String = "RIGHT", restoreSection: Boolean = false) {
         if (dialog?.isShowing == true) return
+        // Rebuilding in place keeps the picture already taken: a new one would show the old panel.
+        val newBlur = screenBlur == null && ScreenBlur.wanted(activity)
+        if (newBlur) screenBlur = ScreenBlur(activity)
         if (!restoreSection) quickSettings.showNotifications()
+        var bottomInset = dp(8)
+        // Notifications scroll all the way to the bottom edge; pages and full screen keep a margin there.
+        lateinit var placeBottom: () -> Unit
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(10), dp(14), dp(10))
         }
@@ -71,7 +84,10 @@ internal class NotificationPanel(private val activity: AppCompatActivity, settin
             // Keep the status bar's height clear at the top even while it is hidden: the top edge
             // belongs to the pull-down gesture, so no button should sit under it.
             val statusBar = androidx.core.view.ViewCompat.getRootWindowInsets(activity.window.decorView)?.getInsetsIgnoringVisibility(androidx.core.view.WindowInsetsCompat.Type.statusBars())?.top ?: 0
-            view.setPadding(dp(12) + safe.left, dp(8) + maxOf(safe.top, statusBar), dp(12) + safe.right, dp(8) + maxOf(safe.bottom, navigation))
+            // A phone on its side puts Android's buttons at the left or right edge: keep clear of them too.
+            val nav = androidx.core.view.ViewCompat.getRootWindowInsets(activity.window.decorView)?.getInsetsIgnoringVisibility(androidx.core.view.WindowInsetsCompat.Type.navigationBars())
+            view.setPadding(dp(12) + maxOf(safe.left, nav?.left ?: 0), dp(8) + maxOf(safe.top, statusBar), dp(12) + maxOf(safe.right, nav?.right ?: 0), view.paddingBottom)
+            bottomInset = dp(8) + maxOf(safe.bottom, navigation); placeBottom()
             insets
         }
         // Settings mode keeps a plain title; notifications mode shows the Control Center instead.
@@ -92,9 +108,16 @@ internal class NotificationPanel(private val activity: AppCompatActivity, settin
         // The Control Center grid replaces the old footer row; radio lists open under the grid.
         quickSettings.showControlRow = false
         quickSettings.radioParent = null
-        val sectionRow = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), dp(10), 0, dp(2)) }
+        val sectionRow = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), dp(2), 0, dp(2)) }
         val sectionTitle = TextView(activity).apply { text = "Notifications"; textSize = 13f; setTextColor(0xffbdbdbd.toInt()); setTypeface(null, android.graphics.Typeface.BOLD) }
         sectionRow.addView(sectionTitle, LinearLayout.LayoutParams(0, -2, 1f))
+        // Notification history, when it is on: everything that arrived, even after dismissal.
+        if (app.anihome.launcher.notifications.NotificationHistory.enabled(activity)) {
+            val history = ArtworkUi.plainIcon(activity, R.drawable.ic_settings_history, "Notification history") {
+                dismiss(); activity.startActivity(NotificationHistoryActivity.intent(activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            compactIcon(history, 40); sectionRow.addView(history)
+        }
         val clear = ArtworkUi.plainIcon(activity, R.drawable.ic_clear_all, "Clear all notifications") { }
         compactIcon(clear, 40)
         sectionRow.addView(clear)
@@ -108,12 +131,16 @@ internal class NotificationPanel(private val activity: AppCompatActivity, settin
             orientation = LinearLayout.VERTICAL
             addView(state); addView(access, LinearLayout.LayoutParams(-1, dp(48)))
         }
-        // Full-screen layout: controls in a left column, notifications filling the rest.
-        val wide = PanelStyle.wide(activity)
+        // Full screen: controls in their own column beside the notifications. Side panel: controls
+        // pinned at the top (they never scroll) with the notifications scrolling beneath.
+        val portrait = activity.resources.configuration.screenHeightDp > activity.resources.configuration.screenWidthDp
+        builtWide = PanelStyle.wide(activity)
+        // Full screen splits only in landscape: controls in a column (about 40%), notifications
+        // beside them. In portrait it is laid out like the side panel: controls above, notifications below.
+        val wide = builtWide && !portrait
         center.wideLayout = wide
         val headerContent = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            addView(center.view, LinearLayout.LayoutParams(-1, -2))
             addView(sectionRow, LinearLayout.LayoutParams(-1, -2))
             addView(empty, LinearLayout.LayoutParams(-1, -2))
         }
@@ -130,36 +157,37 @@ internal class NotificationPanel(private val activity: AppCompatActivity, settin
             clear.isEnabled = false
             // The ones Android won't dismiss stay, quietly at the bottom and without a badge.
             HomeNotifications.quiet(adapter.items.filter { !it.isClearable }.map { it.key }.toSet())
-            adapter.remove(clearable)
+            adapter.remove(adapter.items.map { it.key }.toSet())
             HomeNotifications.clearAll { success ->
                 clear.isEnabled = true
                 if (!success && isShowing) Toast.makeText(activity, "Some notifications could not be dismissed", Toast.LENGTH_SHORT).show()
             }
         }
-        // Full screen: notifications flow in two columns under the controls.
-        list = RecyclerView(activity).apply { layoutManager = if (wide) androidx.recyclerview.widget.GridLayoutManager(activity, 2).apply {
+        // Full screen with a wide notification column: cards in two columns.
+        val twoColumns = wide && activity.resources.configuration.screenWidthDp * .6f >= 720
+        list = RecyclerView(activity).apply { layoutManager = if (twoColumns) androidx.recyclerview.widget.GridLayoutManager(activity, 2).apply {
             // Even rows: cards sit side by side at equal height; the header spans both columns.
             spanSizeLookup = object : androidx.recyclerview.widget.GridLayoutManager.SpanSizeLookup() { override fun getSpanSize(position: Int) = if (position == 0) 2 else 1 }
         } else LinearLayoutManager(activity); this.adapter = androidx.recyclerview.widget.ConcatAdapter(Header(headerContent), adapter); itemAnimator = androidx.recyclerview.widget.DefaultItemAnimator().apply {
             // Removed cards have already slid away; the rest glide up into place.
             addDuration = 180; removeDuration = 160; moveDuration = 240; changeDuration = 0; supportsChangeAnimations = false
         } }
+        placeBottom = {
+            val toEdge = !wide && quickSettings.section == null
+            root.setPadding(root.paddingLeft, root.paddingTop, root.paddingRight, if (toEdge) 0 else bottomInset)
+            list.clipToPadding = false; list.setPadding(0, 0, 0, if (toEdge) bottomInset else 0)
+        }
+        placeBottom()
         // Pulled down from the top (and always on phones, where it fills the screen): swiping up
         // closes it once the list is at its end, like Android's shade. Mid-list it still scrolls.
         val swipeUpCloses = direction == "DOWN" || SidePanelLayout.phone(activity)
         list.addOnItemTouchListener(object : RecyclerView.SimpleOnItemTouchListener() {
             private var startX = 0f; private var startY = 0f; private var closing = false; private var atTop = true
             override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
-                // Only touches that start on the Control Center (top of the header) count.
-                val header = center.view
-                val overControls = header.isAttachedToWindow && run {
-                    val at = IntArray(2).also(header::getLocationOnScreen); val rvAt = IntArray(2).also(rv::getLocationOnScreen)
-                    val top = at[1] - rvAt[1]; e.y >= top && e.y <= top + header.height
-                }
-                // Swipes anywhere work while the list is at its top: down expands the controls, up
-                // collapses them, and a further swipe up (controls collapsed, list at its end) closes.
+                // While the list is at its top a swipe down unfolds the controls and a swipe up folds
+                // them; a further swipe up (controls folded, list at its end) closes.
                 if (e.actionMasked == MotionEvent.ACTION_DOWN) atTop = !rv.canScrollVertically(-1)
-                if (!wide && center.interceptSwipe(e, overControls || atTop)) { closing = false; return true }
+                if (!wide && center.interceptSwipe(e, atTop)) { closing = false; return true }
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> { startX = e.x; startY = e.y; closing = swipeUpCloses && !rv.canScrollVertically(1) && (wide || !center.isExpanded) }
                     MotionEvent.ACTION_MOVE -> if (closing) {
@@ -178,11 +206,11 @@ internal class NotificationPanel(private val activity: AppCompatActivity, settin
             override fun getSwipeDirs(view: RecyclerView, holder: RecyclerView.ViewHolder): Int =
                 if (holder !is Card) 0 else super.getSwipeDirs(view, holder)
             // Ongoing notifications can be nudged but spring back: Android keeps them until their app removes them.
-            override fun getSwipeThreshold(holder: RecyclerView.ViewHolder) = if (clearable(holder)) .4f else Float.MAX_VALUE
+            override fun getSwipeThreshold(holder: RecyclerView.ViewHolder) = .4f
             override fun getSwipeEscapeVelocity(defaultValue: Float) = defaultValue * 1.5f
             override fun getSwipeVelocityThreshold(defaultValue: Float) = defaultValue * 3f
             override fun onChildDraw(c: android.graphics.Canvas, recycler: RecyclerView, holder: RecyclerView.ViewHolder, dX: Float, dY: Float, state: Int, active: Boolean) {
-                val resisted = if (!clearable(holder)) dX * .35f else dX
+                val resisted = dX
                 holder.itemView.alpha = 1f - (kotlin.math.abs(resisted) / holder.itemView.width.coerceAtLeast(1)).coerceIn(0f, .7f)
                 super.onChildDraw(c, recycler, holder, resisted, dY, state, active)
             }
@@ -196,20 +224,37 @@ internal class NotificationPanel(private val activity: AppCompatActivity, settin
                 (holder as? Card)?.key?.let { dismissNotification(it, adapter) }
             }
         }).attachToRecyclerView(list)
-        val notifications = FrameLayout(activity).apply {
-            addView(list, FrameLayout.LayoutParams(-1, -1))
+        // The player: above the notifications in the side panel, under the controls in full screen.
+        val media = MediaStrip(activity) { dismiss() }
+        val notifications = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            if (!wide) addView(media, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(2) })
+            addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         }
+        // Full screen: the player sits under the controls instead.
+        if (wide) center.placePlayer(media)
+        val body: ViewGroup = if (wide) SplitRow(activity, .4f, .4f).apply {
+            setPanes(center.view, notifications)
+        } else LinearLayout(activity).apply {
+            // Unfolded controls take at most about 60% of the side panel; notifications keep the rest.
+            center.view.maxShare = .6f
+            orientation = LinearLayout.VERTICAL
+            addView(center.view, LinearLayout.LayoutParams(-1, -2))
+            addView(notifications, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+        // Swiping up past the last page of controls (or on folded ones) puts the panel away.
+        center.onSwipeUpPastEnd = { if (swipeUpCloses || wide) dismiss() }
         val settings = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(4), 0, 0) }
-        root.addView(notifications, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(settings)
-        if (swipeUpCloses) root.addView(closeHandle(), LinearLayout.LayoutParams(-1, dp(28)))
         quickSettings.onSectionChanged = { section ->
             val page = section != null
             // QuickSettings animates the page itself; a second, nested transition here left the
             // new page's rows stuck invisible until something forced a redraw.
             headingTitle.text = if (section == "Settings") "Home settings" else section.orEmpty()
             heading.visibility = if (page) View.VISIBLE else View.GONE
-            notifications.visibility = if (page) View.GONE else View.VISIBLE
+            body.visibility = if (page) View.GONE else View.VISIBLE
+            placeBottom()
             if (page) center.detach() else { center.attach(); center.refresh() }
             settings.layoutParams = LinearLayout.LayoutParams(-1, if (page) 0 else -2, if (page) 1f else 0f)
             // Full screen: keep pages at a readable width, centred.
@@ -226,7 +271,7 @@ internal class NotificationPanel(private val activity: AppCompatActivity, settin
             // Slide back toward the edge instead of vanishing; Back, outside taps and actions all share it.
             override fun dismiss() {
                 if (leaving || !isShowing || instantDismiss || !canAnimate()) { close(); return }
-                leaving = true
+                leaving = true; screenBlur?.fade()
                 MotionUi.exit(root, direction) { close() }
             }
             /** The host activity can be torn down while the exit animation runs (an app opened, Android
@@ -247,17 +292,18 @@ internal class NotificationPanel(private val activity: AppCompatActivity, settin
         dialog = sheet
         sheet.setCancelable(true)
         sheet.setCanceledOnTouchOutside(true)
-        sheet.setOnDismissListener { styleCleanup?.invoke(); styleCleanup = null; app.anihome.launcher.controls.SystemBar.onTopPull = null; app.anihome.launcher.controls.SystemBar.suppress("panel", false); onDismissed?.invoke(); center.detach(); controlCenter = null; quickSettings.radioParent = null; quickSettings.onSectionChanged = null; quickSettings.detach(); collector?.cancel(); collector = null; adapter.items = emptyList(); expandedKeys.clear(); dialog = null
+        sheet.setOnDismissListener { if (afterDismiss == null) { screenBlur?.remove(); screenBlur = null }; styleCleanup?.invoke(); styleCleanup = null; app.anihome.launcher.controls.SystemBar.onTopPull = null; app.anihome.launcher.controls.SystemBar.suppress("panel", false); onDismissed?.invoke(); center.detach(); controlCenter = null; quickSettings.radioParent = null; quickSettings.onSectionChanged = null; quickSettings.detach(); collector?.cancel(); collector = null; adapter.items = emptyList(); expandedKeys.clear(); dialog = null
             afterDismiss?.let { next -> afterDismiss = null; activity.window.decorView.post(next) } }
         sheet.window?.let { SidePanelLayout.apply(activity, it, rightSide, wide); it.setWindowAnimations(0) }
+        if (newBlur) screenBlur?.show()
         sheet.show()
         sheet.window?.let { SidePanelLayout.apply(activity, it, rightSide, wide); it.setWindowAnimations(0) }
-        PanelBackdrop.apply(activity, sheet.window, root, rightSide, wide || SidePanelLayout.phone(activity), overApps = activity is PanelActivity, fromTop = direction == "DOWN")
+        PanelBackdrop.apply(activity, sheet.window, root, rightSide)
         // Live preview of panel customisations made from inside the panel.
         val styleListener: (String) -> Unit = { key ->
             when (key) {
-                "panel_opacity", "panel_blur" -> PanelBackdrop.apply(activity, sheet.window, root, rightSide, wide || SidePanelLayout.phone(activity), overApps = activity is PanelActivity, fromTop = direction == "DOWN")
-                "panel_layout" -> root.post { rebuild() }
+                "panel_opacity", "panel_blur" -> { if (!PanelStyle.blur(activity)) screenBlur?.remove(); PanelBackdrop.apply(activity, sheet.window, root, rightSide) }
+                "panel_layout" -> root.post { screenBlur?.remove(); rebuild() }
                 else -> center.refresh()
             }
         }
@@ -272,10 +318,14 @@ internal class NotificationPanel(private val activity: AppCompatActivity, settin
         collector = activity.lifecycleScope.launch {
             combine(HomeNotifications.notifications, HomeNotifications.connection) { items, connected -> items to connected }.collect { (notifications, connected) ->
                 val visible = NotificationPolicy.visible(notifications.map {
-                    NotificationPolicy.Entry(it.key, it.groupKey, it.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0, it.isClearable)
+                    HomeNotifications.entry(it)
                 })
                 expandedKeys.retainAll(visible)
-                adapter.submit(notifications.filter { it.key in visible })
+                // Media players show in the player strip, not as cards.
+                MediaStrip.forgetGone(notifications)
+                media.show(notifications.filter { MediaStrip.isMedia(it) && !MediaStrip.isClosed(it) }.maxByOrNull { it.postTime })
+                // Ones the user swiped away but Android keeps stay hidden (they were "dismissed").
+                adapter.submit(notifications.filter { it.key in visible && !MediaStrip.isMedia(it) && !HomeNotifications.isQuiet(it.key) })
                 val enabled = HomeNotifications.enabled(activity)
                 state.text = when {
                     !enabled -> "Allow notification access to see alerts here. Everything stays on this device."
@@ -288,30 +338,14 @@ internal class NotificationPanel(private val activity: AppCompatActivity, settin
                 val unseen = adapter.items.count { !HomeNotifications.isQuiet(it.key) } // quieted ones aren't counted
                 sectionTitle.text = if (unseen == 0) "Notifications" else "Notifications · $unseen"
                 access.visibility = if (enabled) View.GONE else View.VISIBLE
-                clear.isEnabled = enabled && notifications.any { it.isClearable }
+                clear.isEnabled = enabled && adapter.items.isNotEmpty()
                 clear.alpha = if (clear.isEnabled) 1f else 0.4f
             }
         }
     }
     private fun closeSection() { quickSettings.showNotifications() }
-    /** Grab handle at the bottom: tap it or drag it up to put the panel away. */
-    @android.annotation.SuppressLint("ClickableViewAccessibility")
-    private fun closeHandle(): View = FrameLayout(activity).apply {
-        contentDescription = "Close panel"; isClickable = true; isFocusable = true
-        addView(View(activity).apply {
-            background = android.graphics.drawable.GradientDrawable().apply { setColor(0x80FFFFFF.toInt()); cornerRadius = dp(2).toFloat() }
-        }, FrameLayout.LayoutParams(dp(44), dp(4), Gravity.CENTER))
-        var startY = 0f
-        setOnTouchListener { view, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> startY = e.rawY
-                MotionEvent.ACTION_MOVE -> if (startY - e.rawY > dp(24)) { startY = Float.MAX_VALUE; dismiss() }
-                MotionEvent.ACTION_UP -> if (kotlin.math.abs(e.rawY - startY) < dp(8)) view.performClick()
-            }
-            true
-        }
-        setOnClickListener { dismiss() }
-    }
+    /** The blurred screen beside the open side panel. */
+    private var screenBlur: ScreenBlur? = null
     private var styleCleanup: (() -> Unit)? = null
     private var instantDismiss = false
     private var afterDismiss: (() -> Unit)? = null
@@ -329,7 +363,8 @@ internal class NotificationPanel(private val activity: AppCompatActivity, settin
     private fun dismissNotification(key: String, adapter: Cards) {
         expandedKeys.remove(key)
         // Android won't remove these; don't pretend to. Keep it, quietly, with no badge.
-        if (adapter.items.firstOrNull { it.key == key }?.isClearable == false) { HomeNotifications.quiet(setOf(key)); return }
+        // Android won't let anyone remove these (USB, charging…): hide them here until they change.
+        if (adapter.items.firstOrNull { it.key == key }?.isClearable == false) { HomeNotifications.quiet(setOf(key)); adapter.remove(setOf(key)); return }
         // Remove at once so the swiped card's exit animation completes; a refused dismissal
         // reappears with the next update from Android.
         adapter.remove(setOf(key))
@@ -342,6 +377,7 @@ internal class NotificationPanel(private val activity: AppCompatActivity, settin
         val padding = (size - 20) / 2
         icon.setPadding(dp(padding), dp(padding), dp(padding), dp(padding))
     }
+    private val appLabels = HashMap<String, String>()
     private inner class Cards : RecyclerView.Adapter<Card>() {
         var items = emptyList<StatusBarNotification>()
         fun remove(keys: Set<String>) = submit(items.filter { it.key !in keys })
@@ -351,35 +387,39 @@ internal class NotificationPanel(private val activity: AppCompatActivity, settin
                 override fun getOldListSize() = previous.size
                 override fun getNewListSize() = next.size
                 override fun areItemsTheSame(old: Int, new: Int) = previous[old].key == next[new].key
-                override fun areContentsTheSame(old: Int, new: Int) = false
+                // Only redraw cards that really changed, so clearing others doesn't flash their text.
+                override fun areContentsTheSame(old: Int, new: Int) = previous[old].postTime == next[new].postTime &&
+                    previous[old].notification.`when` == next[new].notification.`when`
             })
             items = next; diff.dispatchUpdatesTo(this)
         }
         override fun getItemCount() = items.size
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Card {
             val root = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(3), dp(6), dp(8))
+                orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(10), dp(8), dp(12))
                 background = android.graphics.drawable.GradientDrawable().apply { setColor(ControlCenter.SURFACE); cornerRadius = dp(20).toFloat(); setStroke(dp(1), ControlCenter.STROKE) }
                 foreground = androidx.core.content.ContextCompat.getDrawable(activity, R.drawable.bg_drawer_item)
                 clipToOutline = true; isFocusable = true; isClickable = true
                 layoutParams = RecyclerView.LayoutParams(-1, -2).apply { bottomMargin = dp(8); if (PanelStyle.wide(activity)) { leftMargin = dp(4); rightMargin = dp(4) } }
-                // Full screen: one fixed card height so the two columns form a tidy grid.
-                if (PanelStyle.wide(activity)) minimumHeight = dp(112)
             }
             val top = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
             val label = TextView(activity).apply { textSize = 11f; setTextColor(0xffbdbdbd.toInt()); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
             val icon = ImageView(activity).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
-            top.addView(icon, LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(6) })
+            top.addView(icon, LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginEnd = dp(8) })
             top.addView(label, LinearLayout.LayoutParams(0, -2, 1f))
+            // Small, quiet buttons on the header line; they don't add height to the card.
             val close = ArtworkUi.plainIcon(activity, R.drawable.ic_close, "Dismiss notification") { }
             val expand = ArtworkUi.plainIcon(activity, R.drawable.ic_expand_more, "Expand notification") { }
-            compactIcon(expand, 32); compactIcon(close, 32)
+            listOf(expand, close).forEach { b ->
+                b.layoutParams = LinearLayout.LayoutParams(dp(28), dp(24)).apply { marginStart = dp(2) }
+                b.setPadding(dp(5), dp(3), dp(5), dp(3)); b.alpha = .75f
+            }
             top.addView(expand); top.addView(close)
             val title = TextView(activity).apply { textSize = 14f; setTextColor(-1); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setTypeface(null, android.graphics.Typeface.BOLD) }
             val body = TextView(activity).apply { textSize = 13f; setTextColor(0xffe0e0e0.toInt()); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
             val actions = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
             val actionScroll = HorizontalScrollView(activity).apply { isHorizontalScrollBarEnabled = false; addView(actions) }
-            root.addView(top); root.addView(title); root.addView(body); root.addView(actionScroll)
+            root.addView(top); root.addView(title, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) }); root.addView(body); root.addView(actionScroll)
             return Card(root, label, title, body, close, icon, actions, actionScroll, expand)
         }
         override fun onViewRecycled(holder: Card) { holder.job?.cancel(); holder.key = null }
@@ -390,14 +430,18 @@ internal class NotificationPanel(private val activity: AppCompatActivity, settin
             if (!holder.itemView.isAnimating()) { holder.itemView.translationX = 0f; holder.itemView.alpha = if (quiet) .55f else 1f }
             holder.job?.cancel()
             val sbn = items[position]; val n = sbn.notification; val extras = n.extras
-            holder.key = sbn.key; holder.icon.setImageDrawable(null)
+            holder.key = sbn.key
             val time = DateFormat.getTimeFormat(activity).format(Date(sbn.postTime))
-            holder.label.text = "${sbn.packageName.substringAfterLast('.')} · $time"
-            holder.job = activity.lifecycleScope.launch {
+            // Known names and icons are set at once (no placeholder text flashing on a rebind).
+            val knownLabel = appLabels[sbn.packageName]; val knownIcon = app.anihome.launcher.data.IconCache.cachedAppIcon(sbn.packageName, null)
+            holder.label.text = "${knownLabel ?: sbn.packageName.substringAfterLast('.')} · $time"
+            holder.icon.setImageBitmap(knownIcon)
+            if (knownLabel == null || knownIcon == null) holder.job = activity.lifecycleScope.launch {
                 val (label, icon) = withContext(Dispatchers.IO) {
                     val label = runCatching { activity.packageManager.getApplicationLabel(activity.packageManager.getApplicationInfo(sbn.packageName, 0)).toString() }.getOrDefault(sbn.packageName)
                     label to app.anihome.launcher.data.IconCache.appIcon(activity.applicationContext, sbn.packageName, null)
                 }
+                appLabels[sbn.packageName] = label
                 if (holder.key == sbn.key) { holder.label.text = "$label · $time"; holder.icon.setImageBitmap(icon) }
             }
             holder.title.text = extras.getCharSequence(Notification.EXTRA_TITLE)?.take(200)?.toString().orEmpty()
@@ -413,7 +457,13 @@ internal class NotificationPanel(private val activity: AppCompatActivity, settin
             n.actions.orEmpty().filter { it.remoteInputs.isNullOrEmpty() && it.actionIntent != null }.take(3).forEach { action ->
                 holder.actions.addView(ArtworkUi.textChip(activity, action.title.toString().take(32)) {
                     runCatching { action.actionIntent.send() }.onFailure { Toast.makeText(activity, "Action is no longer available", Toast.LENGTH_SHORT).show() }
-                }, LinearLayout.LayoutParams(-2, dp(48)).apply { marginEnd = dp(6); topMargin = dp(6) })
+                }, LinearLayout.LayoutParams(-2, dp(36)).apply { marginEnd = dp(6); topMargin = dp(8) })
+            }
+            // Expand only when there is more to show (actions, or text beyond two lines).
+            holder.expand.visibility = View.GONE
+            holder.body.post {
+                val more = holder.actions.childCount > 0 || (holder.body.layout?.let { it.lineCount > 0 && it.getEllipsisCount(it.lineCount - 1) > 0 } == true) || sbn.key in expandedKeys
+                if (holder.key == sbn.key) holder.expand.visibility = if (more) View.VISIBLE else View.GONE
             }
             fun updateExpanded() {
                 val expanded = sbn.key in expandedKeys

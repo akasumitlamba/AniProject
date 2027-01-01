@@ -162,6 +162,7 @@ class HomeActivity : AppCompatActivity() {
             if (bottom - top != oldBottom - oldTop) binding.grid.post { binding.grid.requestLayout() }
         }
         binding.grid.adapter = board
+        binding.grid.addOnItemTouchListener(cornerBadges)
         binding.grid.itemAnimator = null
         widgets.onEditRequested = { setEditMode(true) }
         widgets.onStartDrag = ::startHomeDrag
@@ -197,7 +198,7 @@ class HomeActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 app.anihome.launcher.notifications.HomeNotifications.badges.collect { active ->
                     val keys = app.anihome.launcher.notifications.NotificationPolicy.visible(active.map {
-                        app.anihome.launcher.notifications.NotificationPolicy.Entry(it.key, it.groupKey, it.notification.flags and android.app.Notification.FLAG_GROUP_SUMMARY != 0, it.isClearable)
+                        app.anihome.launcher.notifications.HomeNotifications.entry(it)
                     })
                     val visible = active.filter { it.key in keys }
                     tiles.notificationCounts = visible.groupingBy { it.packageName }.eachCount()
@@ -260,10 +261,120 @@ class HomeActivity : AppCompatActivity() {
             runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + component.packageName))) }
         }
         if (!recentDock) items += HomeMenu.Item(2, "Choose pinned apps", R.drawable.ic_apps) { showDockPicker() }
+        if (component == null) items += HomeMenu.Item(6, "Dock controls", R.drawable.ic_settings_layout, "Up to three panel controls beside messages") { chooseDockShortcuts() }
         items += HomeMenu.Item(3, if (recentDock) "Show pinned apps" else "Show recently used apps", R.drawable.ic_recents,
             if (recentDock) "Pick the apps yourself" else "Fills itself with apps you open from AniHome") { setDockMode(!recentDock) }
-        HomeMenu.show(anchor, label ?: "Dock", items)
+        HomeMenu.show(anchor, label ?: "Dock", items, icon = component?.let { IconCache.dockIcon(this, it.packageName, it.className) }?.let { android.graphics.drawable.BitmapDrawable(resources, it) })
     }
+    // --- dock shortcuts to panel controls ----------------------------------------------------
+    private var dockControls: ControlCenter? = null
+    private val dockShortcutButtons = mutableListOf<Pair<String, android.widget.ImageButton>>()
+    /** Up to three Control Center controls in the dock, beside the messages button. */
+    private fun dockShortcuts(): List<String> = homePreferences.getString(DOCK_CONTROLS, "").orEmpty().split(',').filter { it.isNotBlank() }.take(MAX_DOCK_CONTROLS)
+    private fun controlsForDock(): ControlCenter = dockControls ?: notificationPanel.dockControls().also { center ->
+        dockControls = center; center.onRefresh = ::renderDockShortcuts
+    }
+    /**
+     * Adds the chosen shortcuts as one evenly spaced group: the same button size and spacing as
+     * the messages and app-menu buttons, so the dock stays aligned however many there are.
+     */
+    private fun addDockControls(rail: LinearLayout, controlSize: Int, vertical: Boolean) {
+        dockShortcutButtons.clear()
+        val ids = dockShortcuts()
+        if (ids.isEmpty() || tiles.editMode) { dockControls?.detach(); return }
+        val center = controlsForDock()
+        val group = LinearLayout(this).apply { orientation = if (vertical) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        ids.forEach { id ->
+            val button = android.widget.ImageButton(this).apply {
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                val inset = dp((controlSize - 22) / 2); setPadding(inset, inset, inset, inset)
+                setOnClickListener { performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); controlsForDock().tapShortcut(id) }
+                setOnLongClickListener { showDockShortcutMenu(this, id); true }
+            }
+            group.addView(button, LinearLayout.LayoutParams(dp(controlSize), dp(controlSize)).apply {
+                if (vertical) { topMargin = dp(2); bottomMargin = dp(2) } else { marginStart = dp(2); marginEnd = dp(2) }
+            })
+            dockShortcutButtons += id to button
+        }
+        rail.addView(group, LinearLayout.LayoutParams(if (vertical) -1 else -2, if (vertical) -2 else -1).apply {
+            if (vertical) { topMargin = dp(4); bottomMargin = dp(4) } else { marginStart = dp(2); marginEnd = dp(4) }
+        })
+        center.attach(); renderDockShortcuts()
+    }
+    /**
+     * Shortcuts look like the dock's own buttons, not the panel's: a plain white icon on the same
+     * button background as messages. A control that is on shows its icon in the accent colour.
+     */
+    private fun renderDockShortcuts() {
+        val center = dockControls ?: return
+        dockShortcutButtons.forEach { (id, button) ->
+            val shortcut = center.shortcut(id) ?: return@forEach
+            if (shortcut.artwork != null) { button.setImageDrawable(shortcut.artwork); button.imageTintList = null }
+            else { button.setImageResource(shortcut.icon); button.imageTintList = android.content.res.ColorStateList.valueOf(if (shortcut.on) ControlCenter.ACCENT else -1) }
+            button.background = binding.btnNotifications.background?.constantState?.newDrawable()?.mutate()
+            button.contentDescription = listOfNotNull(shortcut.label, shortcut.detail ?: if (shortcut.on) "on" else null).joinToString(", ")
+            button.tooltipText = button.contentDescription
+        }
+    }
+    private fun showDockShortcutMenu(anchor: View, id: String) {
+        val center = controlsForDock()
+        val shortcut = center.shortcut(id) ?: return
+        val items = mutableListOf<HomeMenu.Item>()
+        if (id == "caffeine") {
+            ControlCenter.AWAKE_CHOICES.forEachIndexed { i, minutes ->
+                items += HomeMenu.Item(10 + i, ControlCenter.awakeLabel(minutes), R.drawable.ic_cc_coffee) { center.keepAwake(minutes); renderDockShortcuts() }
+            }
+            if (shortcut.on) items += HomeMenu.Item(20, "Turn off", R.drawable.ic_close) { app.anihome.launcher.controls.HomeControlsService.setKeepAwake(false) }
+        } else items += HomeMenu.Item(1, "Settings", R.drawable.ic_settings, inline = true, short = "Settings") { center.openShortcutSettings(id) }
+        items += HomeMenu.Item(2, "Remove from dock", R.drawable.ic_close, inline = true, short = "Remove") {
+            homePreferences.edit().putString(DOCK_CONTROLS, dockShortcuts().filter { it != id }.joinToString(",")).apply(); configureRail()
+        }
+        items += HomeMenu.Item(3, "Choose dock controls", R.drawable.ic_edit, inline = true, short = "Choose") { chooseDockShortcuts() }
+        HomeMenu.show(anchor, if (shortcut.on) shortcut.detail?.let { "${shortcut.label} · $it" } ?: shortcut.label else shortcut.label, items)
+    }
+    /** Pick up to three controls for the dock. */
+    internal fun chooseDockShortcuts(ui: android.content.Context = this) {
+        val choices = controlsForDock().shortcutChoices()
+        val chosen = dockShortcuts().toMutableList()
+        val checked = BooleanArray(choices.size) { choices[it].first in chosen }
+        lateinit var dialog: androidx.appcompat.app.AlertDialog
+        dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(ui).setTitle("Dock controls")
+            .setMultiChoiceItems(choices.map { it.second }.toTypedArray(), checked) { _, which, on ->
+                val id = choices[which].first
+                if (on && chosen.size >= MAX_DOCK_CONTROLS) {
+                    dialog.listView.setItemChecked(which, false); checked[which] = false
+                    Toast.makeText(ui, "The dock holds up to $MAX_DOCK_CONTROLS controls", Toast.LENGTH_SHORT).show()
+                } else if (on) chosen += id else chosen -= id
+            }
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Done") { _, _ ->
+                homePreferences.edit().putString(DOCK_CONTROLS, chosen.joinToString(",")).apply(); configureRail()
+            }.create()
+        dialog.show()
+    }
+
+    /** Ticked apps have their notifications kept in history; unticked ones are never saved. */
+    private fun chooseHistoryApps(ui: android.content.Context) {
+        val history = app.anihome.launcher.notifications.NotificationHistory
+        lifecycleScope.launch {
+            val apps = withContext(Dispatchers.IO) {
+                packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+                    .map { it.activityInfo.packageName }.distinct().filter { it != packageName }
+                    .map { it to runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(it, 0)).toString() }.getOrDefault(it) }
+                    .sortedBy { it.second.lowercase() }
+            }
+            val excluded = history.excluded(ui).toMutableSet()
+            val checked = BooleanArray(apps.size) { apps[it].first !in excluded }
+            MaterialAlertDialogBuilder(ui).setTitle("Keep history for")
+                .setMultiChoiceItems(apps.map { it.second }.toTypedArray(), checked) { _, which, on ->
+                    if (on) excluded -= apps[which].first else excluded += apps[which].first
+                }
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Done") { _, _ -> history.setExcluded(ui, excluded) }
+                .show()
+        }
+    }
+
     private fun showDockPicker() {
         startActivity(Intent(this, AppDrawerActivity::class.java).putExtra(AppDrawerActivity.EXTRA_DOCK_PICK, true))
     }
@@ -312,7 +423,6 @@ class HomeActivity : AppCompatActivity() {
         notificationControl.addView(binding.btnNotifications, FrameLayout.LayoutParams(-1, -1))
         notificationControl.addView(notificationBadge, FrameLayout.LayoutParams(-2, dp(16), Gravity.TOP or Gravity.END))
         val showMessages = homePreferences.getBoolean(DOCK_SHOW_MESSAGES, true)
-        if (!vertical && showMessages) add(rail, notificationControl)
         notificationBadge.textSize = 9f
         notificationBadge.minWidth = dp(if (vertical) 16 else 20)
         notificationBadge.setPadding(dp(if (vertical) 1 else 4), 0, dp(if (vertical) 1 else 4), 0)
@@ -320,9 +430,12 @@ class HomeActivity : AppCompatActivity() {
         dockClock.vertical = vertical
         dockClock.setOnClickListener { openNotifications() }
         dockClock.layout()
+        // Horizontal dock: time, date and battery lead, then messages and the dock controls beside it.
         if (dockClock.showsAnything) rail.addView(dockClock, LinearLayout.LayoutParams(if (vertical) -1 else -2, if (vertical) -2 else -1).apply {
-            if (vertical) { topMargin = dp(6); bottomMargin = dp(10) } else { marginStart = dp(4); marginEnd = dp(8) }
+            if (vertical) { topMargin = dp(6); bottomMargin = dp(10) } else { marginStart = dp(10); marginEnd = dp(6) }
         })
+        if (!vertical && showMessages) add(rail, notificationControl)
+        if (!vertical) addDockControls(rail, controlSize, vertical)
         binding.btnSearch.setImageResource(R.drawable.ic_google)
         binding.btnSearch.contentDescription = "Search or open address"
         val browser = DockBrowser.selected(this)
@@ -410,6 +523,7 @@ class HomeActivity : AppCompatActivity() {
             DockCentering.attach(rail, area, group, vertical)
         }
         if (showRecents) add(rail, recents)
+        if (vertical) addDockControls(rail, controlSize, vertical)
         if (vertical && showMessages) add(rail, notificationControl)
         add(rail, binding.btnApps)
         // The app menu button shows how the menu lists apps: dots grid, or dot-and-line list.
@@ -440,6 +554,7 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    private val cornerBadges = CornerBadges()
     private var emptyGesture = false
     private var editExitAt = 0L
     private var gestureConsumed = false
@@ -527,7 +642,7 @@ class HomeActivity : AppCompatActivity() {
         if (event.actionMasked == MotionEvent.ACTION_CANCEL) dragCancelled = true
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             dragCancelled = false
-            emptyGesture = !dragging && emptyHomeSpace(event)
+            emptyGesture = !dragging && emptyHomeSpace(event) && cornerBadges.at(binding.grid, event) == null
             gestureConsumed = false
             scrollUpAtTouch = binding.homeScroll.canScrollVertically(-1)
             scrollDownAtTouch = binding.homeScroll.canScrollVertically(1)
@@ -608,6 +723,7 @@ class HomeActivity : AppCompatActivity() {
         if (::widgets.isInitialized) widgets.stop()
         dockStatus.stop(); dockClock.stop()
         dockAppearance.stop()
+        dockControls?.detach()
         super.onStop()
     }
 
@@ -624,6 +740,8 @@ class HomeActivity : AppCompatActivity() {
 
     private var appliedIconShape: String? = null
     override fun onResume() {
+        // Android's bar never stays hidden without AniHome gestures (e.g. after an update).
+        app.anihome.launcher.nav.AccessibilityKeeper.releaseBar(this)
         super.onResume()
         OrientationWallpaper.apply(this) // Steps aside if the wallpaper was changed in another app.
         val shape = app.anihome.launcher.data.IconShape.selected(this).name
@@ -632,6 +750,7 @@ class HomeActivity : AppCompatActivity() {
         binding.btnApps.setImageResource(if (app.anihome.launcher.data.DrawerPreferences(this).listView()) R.drawable.ic_dock_list else R.drawable.ic_dock_apps)
         hideStatusBar()
         RotationControl.applyHome(this)
+        if (dockShortcuts().isNotEmpty()) dockControls?.attach()
         binding.root.post { if (!isFinishing) FirstRunSetup.maybeShow(this, ::isDefaultHome, ::openHomeSettings) }
         // Recent-apps dock follows what was opened while Home was away.
         if (recentDock && !tiles.editMode && dockApps().joinToString() != dockSignature) configureRail()
@@ -662,6 +781,7 @@ class HomeActivity : AppCompatActivity() {
             val added = if (!loadedBoard) null else items.lastOrNull { it.id !in previous }
             loadedBoard = true
             tiles.submitList(items)
+            app.anihome.launcher.data.PinnedSiteIcons.ensure(this@HomeActivity, items)
             board.loaded = true
             // v2: website matching now uses address/title identity words, so tiles that kept their
             // icon under the old exact-name rule (e.g. JioHotstar site shortcuts) are checked once more.
@@ -759,6 +879,8 @@ class HomeActivity : AppCompatActivity() {
             aniBraveInstaller.offer(); return
         }
         if (tile.isShortcut) {
+            // Its link was edited here: the browser's own shortcut would still open the old one.
+            if (app.anihome.launcher.data.SiteLinks.edited(this, tile)) { openUrl(tile.url!!); return }
             runCatching {
                 val user = getSystemService(android.os.UserManager::class.java).getUserForSerialNumber(tile.shortcutUser ?: -1)
                     ?: error("Shortcut profile is unavailable")
@@ -804,6 +926,10 @@ class HomeActivity : AppCompatActivity() {
         actions += HomeMenu.Item(1, getString(R.string.action_rename), R.drawable.ic_edit, inline = true, short = "Rename") { rename(tile) }
         if (tile.isWeb) {
             actions += HomeMenu.Item(2, getString(R.string.action_refresh_icon), R.drawable.ic_refresh, inline = true, short = "Refresh") { refreshIcon(tile) }
+            actions += HomeMenu.Item(3, "Site info", R.drawable.ic_info, inline = true, short = "Info") { siteInfo(tile) }
+        } else if (tile.isShortcut && (tile.url != null || tile.packageName == app.anihome.launcher.updates.AniBraveInstaller.PACKAGE)) {
+            // A pinned site: its own details, not the browser's system page (nor its Uninstall).
+            actions += HomeMenu.Item(3, "Site info", R.drawable.ic_info, inline = true, short = "Info") { siteInfo(tile) }
         } else {
             if (component != null) {
                 val docked = component in DockApps.pins(this)
@@ -831,7 +957,26 @@ class HomeActivity : AppCompatActivity() {
         actions += HomeMenu.Item(6, getString(R.string.action_remove), R.drawable.ic_close, inline = true, short = "Remove") { confirmRemove(tile) }
         val position = tiles.currentList.indexOfFirst { it.id == tile.id }
         val anchor = binding.grid.findViewHolderForAdapterPosition(position)?.itemView ?: binding.btnSettings
-        HomeMenu.show(anchor, tile.label, actions, keepGesture)
+        // The usual icon, whatever the tile itself shows.
+        val icon = tile.iconPath?.let { IconCache.shapedFileIcon(this, it) } ?: tile.packageName?.let { IconCache.dockIcon(this, it, tile.activityName) }
+        HomeMenu.show(anchor, tile.label, actions, keepGesture, icon = icon?.let { android.graphics.drawable.BitmapDrawable(resources, it) })
+    }
+
+    private fun siteInfo(tile: HomeTile) {
+        lifecycleScope.launch {
+            val addedAt = withContext(Dispatchers.IO) { store.addedAt(tile.id) }
+            SiteInfoDialog.show(this@HomeActivity, tile, addedAt, onOpen = { open(tile) }) { name, url ->
+                lifecycleScope.launch {
+                    withContext(Dispatchers.IO) {
+                        if (name != tile.label) store.rename(tile.id, name)
+                        if (url != null) { store.setUrl(tile.id, url); app.anihome.launcher.data.SiteLinks.markEdited(applicationContext, tile) }
+                    }
+                    TileEvents.notifyChanged()
+                    // A different website needs its own icon; the same site keeps the one it has.
+                    if (url != null && Uri.parse(url).host != tile.url?.let { Uri.parse(it).host }) refreshIcon(tile.copy(url = url))
+                }
+            }
+        }
     }
 
     private fun rename(tile: HomeTile) {
@@ -886,15 +1031,16 @@ class HomeActivity : AppCompatActivity() {
     }
 
     /** Long press on empty Home: everything about the home screen itself, at the finger. */
+    @android.annotation.SuppressLint("MissingPermission") // Without it the menu takes its colour from the icon.
     private fun showHomeMenu(x: Int, y: Int) {
         val locked = homePreferences.getBoolean("layout_locked", false)
         HomeMenu.showAt(binding.root, x, y, "Home screen", listOf(
-            HomeMenu.Item(1, "Add widget", R.drawable.ic_desktop, "Weather, clock, battery, notes and app widgets") { widgets.pick() },
-            HomeMenu.Item(2, getString(R.string.action_add_app), R.drawable.ic_apps, "Choose one or more apps") {
+            HomeMenu.Item(1, "Add widget", R.drawable.ic_widget, "Weather, clock, battery, notes and app widgets") { widgets.pick() },
+            HomeMenu.Item(2, getString(R.string.action_add_app), R.drawable.ic_apps) {
                 startActivity(Intent(this, AppDrawerActivity::class.java).putExtra(AppDrawerActivity.EXTRA_PICK, true))
             },
-            HomeMenu.Item(3, getString(R.string.action_add_site), R.drawable.ic_add, "Add one or more websites") { manageSites() },
-            HomeMenu.Item(4, "Wallpaper", R.drawable.ic_gallery, "AniHome wallpapers, gallery or other apps") {
+            HomeMenu.Item(3, getString(R.string.action_add_site), R.drawable.ic_site) { manageSites() },
+            HomeMenu.Item(4, "Wallpaper", R.drawable.ic_wallpaper, "AniHome wallpapers, gallery or other apps") {
                 startActivity(Intent(this, WallpaperActivity::class.java))
             },
             HomeMenu.Item(5, "AniHome Settings", R.drawable.ic_settings, "Layout, dock, panel and gestures") { showSettingsMenu(binding.root) },
@@ -902,16 +1048,16 @@ class HomeActivity : AppCompatActivity() {
                 homePreferences.edit().putBoolean("layout_locked", !locked).apply()
                 if (!locked) setEditMode(false)
             },
-        ))
+        ), icon = applicationInfo.loadIcon(packageManager), tone = runCatching { android.app.WallpaperManager.getInstance(this).drawable }.getOrNull())
     }
 
     private fun showAddMenu(anchor: View) {
         HomeMenu.show(anchor, "Add to Home", listOf(
-            HomeMenu.Item(1, getString(R.string.action_add_app), R.drawable.ic_apps, "Choose one or more apps") {
+            HomeMenu.Item(1, getString(R.string.action_add_app), R.drawable.ic_apps) {
                 startActivity(Intent(this, AppDrawerActivity::class.java).putExtra(AppDrawerActivity.EXTRA_PICK, true))
             },
-            HomeMenu.Item(2, getString(R.string.action_add_site), R.drawable.ic_add, "Add one or more websites") { manageSites() },
-            HomeMenu.Item(3, "Add widget", R.drawable.ic_desktop, "AniHome widgets and installed providers") { widgets.pick() },
+            HomeMenu.Item(2, getString(R.string.action_add_site), R.drawable.ic_site) { manageSites() },
+            HomeMenu.Item(3, "Add widget", R.drawable.ic_widget, "AniHome widgets and installed providers") { widgets.pick() },
         ))
     }
 
@@ -1094,6 +1240,8 @@ class HomeActivity : AppCompatActivity() {
             panel.toggle(this, "Search button", homePreferences.getBoolean("show_dock_search", false)) {
                 homePreferences.edit().putBoolean("show_dock_search", it).apply(); configureRail()
             }
+            panel.action(this, "Dock controls") { chooseDockShortcuts(ui) }
+            panel.text(this, "Up to three Control Center controls, such as the flashlight or Stay awake, beside the messages button. Hold one for its options.")
             panel.action(this, "Dock message") { editDockMessage(ui) }
             panel.text(this, "A short message of your own in the dock. Longer messages slide through like an LED board.")
             val browsers = DockBrowser.choices(ui)
@@ -1144,7 +1292,7 @@ class HomeActivity : AppCompatActivity() {
                 panel.options(this, "Layout", listOf("Side panel", "Full screen"), if (PanelStyle.wide(ui)) 1 else 0, panelPreview) {
                     PanelStyle.setWide(ui, it == 1)
                 }
-                panel.text(this, "Full screen puts all the controls and the brightness and volume sliders in one grid across the top, with notifications in two columns below.")
+                panel.text(this, "Full screen puts the controls in a column beside your notifications in landscape, and above them in portrait.")
             }
             lateinit var glass: View
             panel.options(this, "Background", listOf("Glass", "Solid"), if (PanelStyle.blur(ui)) 0 else 1, panelPreview) {
@@ -1154,12 +1302,27 @@ class HomeActivity : AppCompatActivity() {
             glass.visibility = if (PanelStyle.blur(ui)) View.VISIBLE else View.GONE
             panel.text(this, "Where Android can't blur what's behind, the panel stays nearly solid so it is always readable.")
             panel.heading(this, "Controls")
-            panel.toggle(this, "Wide controls with details", PanelStyle.wideTiles(ui)) { PanelStyle.set(ui, "cc_wide_tiles", it) }
-            panel.text(this, "Expanded controls show two per row with the connected Wi-Fi, Bluetooth device and other details. Hold the flashlight for brightness, SOS and the screen light.")
             panel.toggle(this, "Brightness slider", PanelStyle.brightness(ui)) { PanelStyle.set(ui, "cc_show_brightness", it) }
             panel.toggle(this, "Volume slider", PanelStyle.volume(ui)) { PanelStyle.set(ui, "cc_show_volume", it) }
             panel.toggle(this, "Now playing card", PanelStyle.media(ui)) { PanelStyle.set(ui, "cc_show_media", it) }
-            panel.text(this, "Choose and order the round controls with the pencil at the top of the panel.")
+            panel.text(this, "Tap the pencil at the top of the panel to choose controls and their order. Controls that don't fit go onto further pages; swipe sideways to turn them. Hold a control for its options, like brightness, SOS and the screen light for the flashlight.")
+            panel.heading(this, "Notification history")
+            val history = app.anihome.launcher.notifications.NotificationHistory
+            lateinit var keep: View
+            panel.toggle(this, "Keep notification history", history.enabled(ui)) { on ->
+                history.setEnabled(ui, on); keep.visibility = if (on) View.VISIBLE else View.GONE
+                if (on && !app.anihome.launcher.notifications.HomeNotifications.enabled(ui))
+                    android.widget.Toast.makeText(ui, "Allow notification access too, so AniHome can see notifications", android.widget.Toast.LENGTH_LONG).show()
+            }
+            keep = LinearLayout(ui).apply { orientation = LinearLayout.VERTICAL }
+            addView(keep)
+            val days = history.keepChoices
+            panel.options(keep, "Keep for", days.map { when (it) { 0 -> "Never delete"; 1 -> "1 day"; else -> "$it days" } },
+                days.indexOf(history.keepDays(ui)).coerceAtLeast(0)) { history.setKeepDays(ui, days[it]) }
+            keep.visibility = if (history.enabled(ui)) View.VISIBLE else View.GONE
+            panel.action(this, "Open notification history") { ui.startActivity(NotificationHistoryActivity.intent(ui)) }
+            panel.action(this, "Apps to keep") { chooseHistoryApps(ui) }
+            panel.text(this, "Keeps notifications after you dismiss them, so you can find them later. Saved only on this device, never backed up or shared. With Never delete, they stay until you remove them one by one or clear them all. In Apps to keep, untick any app whose notifications shouldn't be saved.")
             panel.heading(this, "Open from any app")
             val bar = app.anihome.launcher.controls.SystemBar
             panel.toggle(this, "Swipe down from the top opens AniHome's panel", bar.edgePanel(ui)) {
@@ -1328,6 +1491,7 @@ class HomeActivity : AppCompatActivity() {
             HomeMenu.Item(3, "Screen off", R.drawable.ic_screen_off, "Lock the screen") { systemAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN) },
             HomeMenu.Item(4, "Notifications", R.drawable.ic_notifications, "View alerts in AniHome") { openNotifications() },
             HomeMenu.Item(5, "Recent apps", R.drawable.ic_recents, "Switch between open apps") { systemAction(AccessibilityService.GLOBAL_ACTION_RECENTS) },
+            HomeMenu.Item(6, "Dock controls", R.drawable.ic_settings_layout, "Up to three panel controls beside messages") { chooseDockShortcuts() },
         ))
     }
 
@@ -1501,6 +1665,8 @@ class HomeActivity : AppCompatActivity() {
     }
     companion object {
         const val DOCK_SHOW_MESSAGES = "dock_show_messages"
+        const val DOCK_CONTROLS = "dock_controls"
+        const val MAX_DOCK_CONTROLS = 3
         const val HOME_STATUS_BAR = "home_status_bar"
         const val EXTRA_OPEN_SETTINGS = "anihome.open_settings"
         const val EXTRA_TRANSFER = "anihome.transfer_history"

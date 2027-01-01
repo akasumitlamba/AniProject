@@ -53,6 +53,7 @@ class PinShortcutActivity : AppCompatActivity() {
                     val site = runCatching { info.extras?.getString("android.intent.extra.ORIGINATING_URI") ?: info.extras?.getString("site") }.getOrNull()
                     val tile = store.addShortcut(label, info.`package`, info.id, user, iconPath, site)
                     TileEvents.notifyChanged()
+                    app.anihome.launcher.data.PinnedSiteIcons.ensure(this, listOf(tile), again = true)
                     if (tile.iconPath != image?.absolutePath) image?.delete()
                     Toast.makeText(this, "Added to Home", Toast.LENGTH_SHORT).show()
                 }.onFailure {

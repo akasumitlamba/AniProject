@@ -1,6 +1,9 @@
 package app.anihome.launcher.nav;
 
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ActivityInfo;
 import android.database.ContentObserver;
 import android.graphics.PixelFormat;
@@ -25,6 +28,23 @@ public final class RotationLock {
     final WindowManager windows;
     final Handler handler;
     final ContentObserver observer;
+    /**
+     * Sent just before AniHome turns auto-rotate off: hold the angle on screen first, so the
+     * tablet never shows its default landscape for a moment before the lock takes over.
+     */
+    public static final String ACTION_PRELOCK = "app.anihome.launcher.ROTATION_PRELOCK";
+    public static final String EXTRA_ROTATION = "rotation";
+    final BroadcastReceiver prelock = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent intent) {
+            if (closed) return;
+            int angle = intent.getIntExtra(EXTRA_ROTATION, lastFreeRotation);
+            lockedRotation = angle;
+            applyLock(angle);
+            // If auto-rotate didn't end up off after all, let go again.
+            handler.postDelayed(() -> { if (!closed && readAuto()) { automatic = true; removeAnchor(); } }, 1500);
+            Log.i(TAG, "Pre-lock angle=" + angle);
+        }
+    };
     View anchor;
     boolean automatic, closed;
     int lastFreeRotation, lockedRotation;
@@ -42,6 +62,7 @@ public final class RotationLock {
         };
         context.getContentResolver().registerContentObserver(Settings.System.getUriFor(Settings.System.ACCELEROMETER_ROTATION), false, observer);
         context.getContentResolver().registerContentObserver(Settings.System.getUriFor(Settings.System.USER_ROTATION), false, observer);
+        androidx.core.content.ContextCompat.registerReceiver(context, prelock, new IntentFilter(ACTION_PRELOCK), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);
         if (!automatic) applyLock(lockedRotation);
         Log.i(TAG, "Started auto=" + automatic + " displayed=" + lastFreeRotation + " saved=" + lockedRotation);
     }
@@ -123,6 +144,7 @@ public final class RotationLock {
     public void close() {
         closed = true;
         context.getContentResolver().unregisterContentObserver(observer);
+        try { context.unregisterReceiver(prelock); } catch (Exception ignored) { /* not registered */ }
         removeAnchor();
     }
 }

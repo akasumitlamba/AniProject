@@ -15,10 +15,10 @@ def remove_shortcut_close(text):
     return changed
 
 
-def bootstrap_shortcut_controls(text):
-    # P3 is the pinned post-native/profile initialization callback. Starting the
+def bootstrap_shortcut_controls(text, ready):
+    # `ready` (fullscreen.ready in engine-symbols.json) is the pinned post-native/profile initialization callback. Starting the
     # page controller from onResume alone is too early on shortcut-only startup.
-    call = '    invoke-super {p0}, Lorg/chromium/chrome/browser/customtabs/CustomTabActivity;->P3()V'
+    call = f'    invoke-super {{p0}}, Lorg/chromium/chrome/browser/customtabs/CustomTabActivity;->{ready}()V'
     if text.count(call) != 1:
         raise RuntimeError('Fullscreen shortcut native-ready callback changed')
     return text.replace(call, call + '\n    invoke-static/range {p0 .. p0}, Lapp/anibrave/AniRuntime;->shortcutReady(Landroid/app/Activity;)V')

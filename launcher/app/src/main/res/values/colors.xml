@@ -9,4 +9,11 @@
     <color name="glass_line">#66D8EAF8</color>
     <color name="danger">#EF4444</color>
     <color name="card_default">#263B57</color>
+    <!-- Design language: one accent (Material 3 dark primary) and the surfaces popups sit on. -->
+    <color name="primary">#A8C7FA</color>
+    <color name="on_primary">#062E6F</color>
+    <color name="surface_container">#1D2027</color>
+    <color name="surface_high">#282A31</color>
+    <color name="on_surface">#E3E2E9</color>
+    <color name="on_surface_variant">#C4C6D0</color>
 </resources>

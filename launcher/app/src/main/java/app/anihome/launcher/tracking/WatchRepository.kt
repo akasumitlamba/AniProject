@@ -100,7 +100,7 @@ class WatchRepository(context: Context) {
             } else {
                 database.execSQL(
                     "UPDATE episode_log SET watched_at=?, url=?, host=? WHERE id=(SELECT id FROM episode_log WHERE anime_key=? ORDER BY watched_at DESC LIMIT 1)",
-                    arrayOf(now, snapshot.url, detection.host, detection.key),
+                    arrayOf<Any>(now, snapshot.url, detection.host, detection.key),
                 )
             }
             database.setTransactionSuccessful()

@@ -27,6 +27,19 @@ public final class RadioService extends IRadioService.Stub {
     @Override public String applyRotation(int mode, int angle) {
         return "Forced display rotation has been removed. Use Android auto-rotate or lock the current orientation.";
     }
+    /** Android 10 only; protected windows come out black. */
+    @Override public android.graphics.Bitmap screenThumbnail(int width, int height, int rotation) {
+        if (width < 1 || height < 1 || width > 320 || height > 320 || android.os.Build.VERSION.SDK_INT > 29) return null;
+        try {
+            android.graphics.Bitmap screen = (android.graphics.Bitmap) Class.forName("android.view.SurfaceControl")
+                .getMethod("screenshot", android.graphics.Rect.class, Integer.TYPE, Integer.TYPE, Integer.TYPE)
+                .invoke(null, new android.graphics.Rect(), width, height, rotation);
+            return screen == null ? null : screen.copy(android.graphics.Bitmap.Config.ARGB_8888, false);
+        } catch (Exception failure) {
+            android.util.Log.w("AniHomeRadio", "Screen thumbnail", failure);
+            return null;
+        }
+    }
     @Override public boolean scanWifi() { return wifi.startScan(); }
     @Override public boolean setWifiPower(boolean enabled) { return wifi.setWifiEnabled(enabled); }
     @Override public String connectWifi(String ssid, String capabilities, String password) {

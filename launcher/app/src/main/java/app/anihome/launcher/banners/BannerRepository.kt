@@ -37,6 +37,8 @@ class BannerRepository(private val context: Context) {
         policyPreferences.edit().clear().putString("source", base).apply()
         failedImages.clear()
     }
+    /** The list already read since the app started, for drawing the store in its first frame. */
+    fun recent(): List<BannerEntry>? = remembered?.takeIf { it.first == base }?.second
     @Synchronized fun catalog(refresh: Boolean = false): List<BannerEntry> {
         migratePublicSource()
         if (refresh) {
@@ -44,10 +46,14 @@ class BannerRepository(private val context: Context) {
             val bytes = request("catalog.json", 1024 * 1024)
             val parsed = parse(bytes)
             write(catalogFile, bytes)
+            remembered = base to parsed
             return parsed
         }
-        runCatching { parse(catalogFile.readBytes()) }.getOrNull()?.let { return it }
-        return parse(context.resources.openRawResource(app.anihome.launcher.R.raw.banner_catalog).use { it.readBytes() })
+        recent()?.let { return it }
+        val saved = runCatching { parse(catalogFile.readBytes()) }.getOrNull()
+            ?: parse(context.resources.openRawResource(app.anihome.launcher.R.raw.banner_catalog).use { it.readBytes() })
+        remembered = base to saved
+        return saved
     }
     /**
      * The banner's file: already downloaded, or fetched from the store now. Downloads run outside the repository
@@ -72,6 +78,14 @@ class BannerRepository(private val context: Context) {
             return target
         }
     }
+
+    /**
+     * The small preview packed into the app for this exact version of the banner, or null for one
+     * added to the store since (tools/build-app-previews.py makes them). Lets lists fill at once.
+     */
+    fun preview(entry: BannerEntry): android.graphics.Bitmap? = runCatching {
+        context.assets.open("previews/banners/${entry.sha256.take(16)}.webp").use { android.graphics.BitmapFactory.decodeStream(it) }
+    }.getOrNull()
 
     /** Downloads and verifies one banner, retrying once past a stale CDN copy. */
     private fun download(entry: BannerEntry): ByteArray {
@@ -127,9 +141,10 @@ class BannerRepository(private val context: Context) {
                 output.toByteArray()
             }
         } catch (error: Exception) {
+            connection.disconnect()
             if (error is BannerApiException) throw error
             throw BannerApiException(null, paused = false, friendlyReason = "The store couldn't provide this banner. Check your connection, then tap Retry.")
-        } finally { connection.disconnect() }
+        } // Not disconnected after success: the next image reuses the open connection.
     }
     private fun write(file: File, bytes: ByteArray) {
         val atomic = AtomicFile(file); val stream = atomic.startWrite()
@@ -172,6 +187,7 @@ class BannerRepository(private val context: Context) {
         const val IMAGE_LIMIT = 4 * 1024 * 1024
         const val FAILURE_MEMORY_MS = 60_000L
         const val PARALLEL = 6
+        @Volatile var remembered: Pair<String, List<BannerEntry>>? = null
         /** Shared by every repository instance: the store, automatic banners and prefetch. */
         val permits = java.util.concurrent.Semaphore(PARALLEL)
     }

@@ -1,6 +1,6 @@
 {
   "repository": "brave/brave-browser",
-  "tag": "v1.99.57",
+  "tag": "v1.101.68",
   "asset": "Bravearm64Universal.apk",
-  "sha256": "9843fa4183b9e1b295ea687c4fa313a07bc68f2ae0bef123a0be26c60d20b054"
+  "sha256": "622c5d62339459de40ac93c1be51e02bf80f04dad5b93c0ec864d38ce2ace2aa"
 }

@@ -19,10 +19,11 @@ def main():
  with zipfile.ZipFile(args.input) as app,zipfile.ZipFile(args.upstream) as upstream:
   native=[n for n in upstream.namelist() if n.startswith('lib/') and n.endswith('.so')]
   assert native and all(digest(app,n)==digest(upstream,n) for n in native),'Native engine mismatch'
-  dex=[n for n in app.namelist() if re.fullmatch(r'classes\d*\.dex',n)];assert len(dex)==8
+  dex=[n for n in app.namelist() if re.fullmatch(r'classes\d*\.dex',n)];assert set(dex)=={'classes.dex'}|{f'classes{n}.dex' for n in range(2,len(dex)+1)}
+  assert len(dex)==len([n for n in upstream.namelist() if re.fullmatch(r'classes\d*\.dex',n)])+2
   for name in dex:
    data=app.read(name);assert data[:4]==b'dex\n' and data[12:32]==hashlib.sha1(data[32:]).digest() and struct.unpack_from('<I',data,8)[0]==zlib.adler32(data[12:])&0xffffffff,name
-  if args.feature_dex:assert app.read('classes8.dex')==args.feature_dex.read_bytes()
+  if args.feature_dex:assert app.read(f'classes{len(dex)}.dex')==args.feature_dex.read_bytes()
   for js in ['playback.js','player.js','tracking.js','continuation.js']:assert app.read('assets/anibrave/'+js)==(BASE/'src'/js).read_bytes()
   assert app.getinfo('resources.arsc').compress_type==0
   assert app.testzip() is None

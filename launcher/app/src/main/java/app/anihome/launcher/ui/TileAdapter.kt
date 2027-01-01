@@ -176,7 +176,9 @@ class TileAdapter(
             val cachedIcon = cachedArt ?: if (tile.iconPath != null) {
                 IconCache.cachedShapedFileIcon(context, tile.iconPath)
             } else tile.packageName?.let { IconCache.cachedDockIcon(context, it, tile.activityName) }
-            renderArtwork(tile, cachedArt, cachedIcon)
+            // A banner still being read from disk shows as its plain card, never as a stand-in icon first.
+            val awaitingBanner = !tile.iconOnly && tile.artworkPath != null && cachedArt == null
+            renderArtwork(tile, cachedArt, if (awaitingBanner) null else cachedIcon, awaitingBanner)
             val requestedImageCached = when {
                 tile.iconOnly -> cachedIcon != null
                 tile.artworkPath != null -> cachedArt != null
@@ -195,13 +197,20 @@ class TileAdapter(
                         ?: tile.packageName?.let { IconCache.dockIcon(context, it, tile.activityName) }
                     artwork to bitmap
                 }
-                if (this@Holder.tile == tile) renderArtwork(tile, images.first, images.second)
+                if (this@Holder.tile == tile) {
+                    renderArtwork(tile, images.first, images.second)
+                    if (awaitingBanner && ValueAnimator.areAnimatorsEnabled()) {
+                        binding.icon.alpha = 0f
+                        binding.icon.animate().alpha(1f).setDuration(140).start()
+                    }
+                }
             }
             applyEditMode()
         }
 
-        private fun renderArtwork(tile: HomeTile, artwork: Bitmap?, bitmap: Bitmap?) {
+        private fun renderArtwork(tile: HomeTile, artwork: Bitmap?, bitmap: Bitmap?, waiting: Boolean = false) {
             val context = binding.root.context
+            binding.icon.animate().cancel(); binding.icon.alpha = 1f
             binding.card.foreground = if (tile.iconOnly) null else ContextCompat.getDrawable(context,
                 if (artwork != null) R.drawable.bg_tile_card else R.drawable.bg_tile_glass)
             val color = tile.color ?: TileColors.fromIcon(bitmap)
@@ -218,7 +227,8 @@ class TileAdapter(
                 binding.monogram.visibility = View.GONE
                 binding.icon.scaleType = if (artwork != null) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
                 val inset = if (tile.iconOnly || artwork != null) 0f else if (tile.isApp) 0.22f else 0.08f
-                binding.icon.post {
+                if (inset == 0f) binding.icon.setPadding(0, 0, 0, 0)
+                else binding.icon.post {
                     if (this.tile != tile) return@post
                     val w = binding.card.width
                     val h = binding.card.height
@@ -232,7 +242,7 @@ class TileAdapter(
                 binding.monogram.maxLines = 2
                 binding.monogram.ellipsize = android.text.TextUtils.TruncateAt.END
                 binding.monogram.setTextColor(TileColors.onColor(color))
-                binding.monogram.visibility = View.VISIBLE
+                binding.monogram.visibility = if (waiting) View.GONE else View.VISIBLE
             }
         }
 

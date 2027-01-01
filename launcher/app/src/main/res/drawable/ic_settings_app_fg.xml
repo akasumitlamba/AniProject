@@ -1,16 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- AniHome Settings: a house with three sliders ("tune your Home"), so it never looks like
-     Android's own Settings gear. Drawn inside the adaptive-icon safe zone. -->
+<!-- AniHome Settings: three tuning sliders, each with a filled part, a knob and the rest of its
+     track. Drawn inside the adaptive-icon safe zone (a 66dp circle in the 108dp canvas). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <!-- House outline: roof and walls with rounded joins. -->
-    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:fillColor="#00000000"
-        android:pathData="M30,52 L54,31 L78,52 M36,47 L36,76 Q36,79 39,79 L69,79 Q72,79 72,76 L72,47" />
-    <!-- Three slider tracks. -->
-    <path android:strokeColor="#B3FFFFFF" android:strokeWidth="3.4" android:strokeLineCap="round" android:fillColor="#00000000"
-        android:pathData="M44,55 L64,55 M44,63 L64,63 M44,71 L64,71" />
-    <!-- Slider knobs at different positions. -->
+    <!-- Remaining track, dimmed. -->
+    <path android:strokeColor="#66FFFFFF" android:strokeWidth="5.5" android:strokeLineCap="round" android:fillColor="#00000000"
+        android:pathData="M62,38 L75,38 M44,54 L75,54 M57,70 L75,70" />
+    <!-- Filled part of each track. -->
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="5.5" android:strokeLineCap="round" android:fillColor="#00000000"
+        android:pathData="M33,38 L62,38 M33,54 L44,54 M33,70 L57,70" />
+    <!-- Knobs. -->
     <path android:fillColor="#FFFFFFFF"
-        android:pathData="M58,55m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0M49,63m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0M56,71m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
+        android:pathData="M62,38m-7.5,0a7.5,7.5 0,1 1,15 0a7.5,7.5 0,1 1,-15 0M44,54m-7.5,0a7.5,7.5 0,1 1,15 0a7.5,7.5 0,1 1,-15 0M57,70m-7.5,0a7.5,7.5 0,1 1,15 0a7.5,7.5 0,1 1,-15 0" />
 </vector>
