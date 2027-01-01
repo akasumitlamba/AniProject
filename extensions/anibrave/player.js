@@ -13,6 +13,10 @@
     }
     return null;
   }
+  // While the player is held for a temporary 2×, its own rate changes go through.
+  let pressedAt = 0;
+  const now = () => globalThis.performance?.now() ?? 0;
+  for (const type of ['pointerup', 'pointercancel', 'keyup']) document.addEventListener(type, () => { pressedAt = 0; }, true);
   const guarded = new Map();
   const nativeRate = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'playbackRate');
   const guardObserver = new MutationObserver(() => {
@@ -36,6 +40,7 @@
   for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, event => {
     if (!event.isTrusted) return;
     const control = event.target?.closest?.('button,[role="button"],[role="menuitem"],[role="menuitemradio"],[role="slider"],[class*="speed"],[data-testid*="speed"]');
+    if (type === 'pointerdown' ? !control : event.key === ' ' && !event.repeat) pressedAt = now();
     const label = `${control?.textContent || ''} ${control?.getAttribute?.('aria-label') || ''} ${control?.getAttribute?.('title') || ''}`.trim();
     const numeric = ['menuitem', 'menuitemradio', 'slider'].includes(control?.getAttribute?.('role')) && /^\d+(?:\.\d+)?$/.test(label);
     if (numeric || (control && /speed|\bnormal\b|\b\d+(?:\.\d+)?\s*[x×]/i.test(label)) || (type === 'keydown' && ['<', '>'].includes(event.key))) for (const v of guarded.keys()) release(v);
@@ -52,7 +57,7 @@
         get() { return nativeRate.get.call(this); },
         set(value) {
           const guard = guarded.get(this);
-          if (!guard || near(value, guard.requested)) nativeRate.set.call(this, value);
+          if (!guard || near(value, guard.requested) || (pressedAt && now() - pressedAt >= 250 && now() - pressedAt < 120000)) nativeRate.set.call(this, value);
         }
       });
     }

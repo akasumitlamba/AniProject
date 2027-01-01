@@ -1,3 +1,5 @@
+import './sites.js';
+export const {family, sameName, splitTitle, label: episodeLabel} = globalThis.AniSites;
 export const hostKey = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.hostname.toLowerCase().replace(/^www\./, '') : ''; } catch { return ''; } };
 export const titleKey = title => String(title).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 export const validSpeed = speed => typeof speed === 'number' && Number.isFinite(speed) && speed >= .25 && speed <= 5;
@@ -37,6 +39,8 @@ export function mergeSettings(current, patch, now = Date.now()) {
     if (!MODES.includes(patch.mode)) throw Error('Unknown view.');
     settings.mode = patch.mode;
   }
+  // Episode memory on a site without its own adapter is opt-in.
+  if (patch?.track !== undefined ? patch.track === true : current?.track === true) settings.track = true;
   return settings;
 }
 
@@ -55,7 +59,14 @@ export function rateDecision({mediaRate, savedRate, suppressRate, withinSuppress
 }
 
 export function recordEntry(data, host, url) {
-  const title = String(data.title || '').trim().slice(0, 200), episode = Number(data.episode), season = Number(data.season ?? 1);
-  if (!title || !titleKey(title) || !Number.isInteger(episode) || episode < 1 || episode > 10000 || !Number.isInteger(season) || season < 1 || season > 100) throw Error('Enter a title, season, and valid episode number.');
-  return {key:titleKey(title),title,episode,season,host,url,updated:Date.now(),position:Number.isFinite(Number(data.position)) ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.floor(Number(data.position)))) : 0};
+  // A season inside the title ("2nd Season") is the season, not part of the name.
+  const split = splitTitle(String(data.title || '').trim().slice(0, 200));
+  const given = Number(data.season ?? 1);
+  const title = split.title, episode = Number(data.episode), season = split.season && given === 1 ? split.season : given;
+  // Half episodes (12.5) are real specials; other fractions are parsing mistakes.
+  if (!title || !titleKey(title) || !Number.isInteger(episode * 10) || episode <= 0 || episode > 10000 || !Number.isInteger(season) || season < 1 || season > 100) throw Error('Enter a title, season, and valid episode number.');
+  const entry = {key:titleKey(title),title,episode,season,host,url,updated:Date.now(),position:Number.isFinite(Number(data.position)) ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.floor(Number(data.position)))) : 0};
+  if (data.kind === 'movie') entry.kind = 'movie';
+  if (data.seasonKnown === false && !split.season) entry.seasonKnown = false;
+  return entry;
 }

@@ -8,13 +8,12 @@ ROOT = Path(__file__).resolve().parent
 def runtime_files(root=ROOT):
     manifest = json.loads((root / 'manifest.json').read_text())
     names = {'manifest.json', 'README.md'}
-    for pattern in ('*.js', '*.html', '*.css', 'icons/*.png'):
-        names.update(str(p.relative_to(root)) for p in root.glob(pattern))
+    for pattern in ('*.js', '*.html', '*.css', 'icons/*.png', 'assets/**/*'):
+        names.update(str(p.relative_to(root)) for p in root.glob(pattern) if p.is_file())
     required = [manifest['background']['service_worker'], manifest['action']['default_popup']]
-    override = manifest.get('chrome_url_overrides', {}).get('newtab')
-    if override:
-        required.append(override)
-        required.extend(['newtab.js', 'newtab.css', 'newtab-core.js'])
+    if manifest.get('chrome_url_overrides', {}).get('newtab'):
+        required.extend(['newtab.html', 'newtab.js', 'newtab-core.js', 'newtab.css', 'newtab-wallpaper.js',
+                         'assets/banner-catalog.json', 'assets/wallpapers.json', 'assets/archivo.woff2'])
     for script in manifest['content_scripts']:
         required.extend(script.get('js', [])); required.extend(script.get('css', []))
     required.extend(manifest['icons'].values())

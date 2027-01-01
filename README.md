@@ -96,7 +96,7 @@ AniBrave is an independent customization of Brave, not an official Brave product
 
 ## AniBrave for desktop
 
-The same playback speed, site views and episode memory for **Brave on your PC**.
+The same playback speed, site views and episode memory for **Brave on your PC**, plus a new tab with Continue watching, your bookmarks as banners, and a full watch history you can back up.
 
 1. Download this repository (**Code → Download ZIP**) and unzip it to a folder you'll keep.
 2. Open `brave://extensions`, turn on **Developer mode**, choose **Load unpacked** and pick the `extensions/anibrave` folder.

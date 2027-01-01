@@ -10,7 +10,7 @@ See [the 1.2.0 release notes](docs/releases/1.2.0.md) for every change.
 
 - **AniHome** (versionCode 67): one fixed notification panel layout with controls that fit their space (replacing free resizing), a compact media player, blur beside the side panel, cleaner Wi-Fi and Bluetooth pages, panel controls in the dock, a Stay awake timer and optional on-device notification history. Banner store and wallpapers open from packed previews, with a new look shared by the editors and menus. Pinned websites have their own icon and Site info. New app icon.
 - **AniBrave Android** (versionCode 430106805): Brave 1.101.68 / Chromium 159, and a playback speed slider with 0.05 steps.
-- **AniBrave desktop extension**: version number aligned; the new tab with search, bookmarks and top sites is included.
+- **AniBrave desktop extension** (revision 17, 1 Jan 2027): redesigned new tab with Continue watching (which can be hidden), complete even rows, suggestions, a menu on every tile, drag ordering and wallpaper choice; a full watch history with backup and restore; speed presets, keyboard shortcuts, intro skip and the speed on the toolbar icon; films and half episodes; opt-in memory on other sites; and history that follows a site to its new address. Addresses containing a login are never sent to the search engine.
 - **Wallpapers**: 50 more, covering future cities, world cities, historic sites and scenic places.
 - The AniProject website has product pages and a searchable banner catalogue.
 

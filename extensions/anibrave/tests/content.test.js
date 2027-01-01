@@ -19,7 +19,7 @@ async function fixture(url, selectors, title = '', options = {}) {
  const window={addEventListener:(name,fn)=>{windowEvents[name]=fn;},postMessage(data){queueMicrotask(()=>windowEvents.message?.({source:window,data:{source:'anibrave-page',type:'player-rate',id:data.id,rate:data.rate}}));}};
  const chrome={dom:{openOrClosedShadowRoot:el=>el.closedShadow||null},runtime:{async sendMessage(m){sent.push(m);if(m.type==='state'&&options.delayState)await options.delayState;return {ok:true,value:m.type==='state'?{host:new URL(url).hostname,settings:{speed:options.speed||1,speedUpdated:0},history:options.history||[]}:null};},onMessage:{addListener(fn){events.message=fn;}}},storage:{onChanged:{addListener(){}}}};
  const location=new URL(url);
- const sandbox={window,top:window,document,location,chrome,Date:{now:()=>clock},performance:{now:()=>clock},MutationObserver:class{observe(){}},setInterval:fn=>{intervals.push(fn);},setTimeout:(fn,ms)=>{timers.set(++timerId,{fn,at:clock+ms});return timerId;},clearTimeout:id=>timers.delete(id),queueMicrotask,console};const context=vm.createContext(sandbox);vm.runInContext(fs.readFileSync(new URL('../continuation.js',import.meta.url),'utf8'),context);vm.runInContext(fs.readFileSync(new URL('../content.js',import.meta.url),'utf8'),context);
+ const sandbox={window,top:window,document,location,chrome,Date:{now:()=>clock},performance:{now:()=>clock},MutationObserver:class{observe(){}},setInterval:fn=>{intervals.push(fn);},setTimeout:(fn,ms)=>{timers.set(++timerId,{fn,at:clock+ms});return timerId;},clearTimeout:id=>timers.delete(id),clearInterval(){},URL,queueMicrotask,console};const context=vm.createContext(sandbox);vm.runInContext(fs.readFileSync(new URL('../sites.js',import.meta.url),'utf8'),context);vm.runInContext(fs.readFileSync(new URL('../continuation.js',import.meta.url),'utf8'),context);vm.runInContext(fs.readFileSync(new URL('../content.js',import.meta.url),'utf8'),context);
  const flush=async()=>{await new Promise(resolve=>setImmediate(resolve));};
  const advance=async(ms)=>{clock+=ms;for(const [id,t]of [...timers])if(t.at<=clock){timers.delete(id);t.fn();}await flush();};
  await flush();
@@ -107,4 +107,14 @@ test('an early deliberate speed choice survives asynchronously loaded settings',
  f.fire('pointerdown',{isTrusted:true,target:{closest(){return {textContent:'1.5×',getAttribute:()=>null};}}});
  f.video.playbackRate=1.5;f.video.fire('ratechange');release();await f.flush();await f.advance(100);
  assert.equal(f.video.playbackRate,1.5);assert.equal(f.sent.find(m=>m.type==='settings').speed,1.5);
+});
+test('moved sites, films, half episodes and opted-in sites are identified',async()=>{
+ const found=async(url,selectors,title='',state)=>{const f=await fixture(url,selectors,title);if(state)await state(f);await f.identify();return f.sent.find(m=>m.type==='save');};
+ const bz=await found('https://anikototv.bz/watch/naruto/ep-12',{h1:text('Naruto')});assert.equal(bz.title,'Naruto');assert.equal(bz.episode,12);
+ const series={'a[href*="/series/"]':text('Jujutsu Kaisen 0')};
+ const film=await found('https://www.crunchyroll.com/watch/G/x',{...series,h1:text('Jujutsu Kaisen 0')});assert.equal(film.kind,'movie');
+ assert.equal((await found('https://www.crunchyroll.com/watch/G/x',{...series,h1:text('E12.5 - Recap')})).episode,12.5);
+ const named=await found('https://www.crunchyroll.com/watch/G/x',{...series,h1:text('E3 - Hunting Season 1')},'Show Season 4 E3 - Hunting Season 1 - Watch on Crunchyroll');assert.equal(named.season,4);
+ const second=await found('https://hianime.to/watch/x-1',{'.film-name a':text('Jujutsu Kaisen 2nd Season'),'.ep-item.active, [data-number].active':{getAttribute:()=>'5',textContent:'5'}});assert.equal(second.title,'Jujutsu Kaisen');assert.equal(second.season,2);
+ assert.equal(await found('https://www.youtube.com/watch?v=1',{h1:text('Podcast Episode 5')}),undefined);
 });

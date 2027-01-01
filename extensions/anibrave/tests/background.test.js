@@ -89,3 +89,34 @@ test('episode archive preserves completed later episodes across rewinds and sepa
 test('expired handoffs cannot apply and iframe requests cannot change continuation',async()=>{
  const h=harness();h.session['continue:1']={expires:1,host:'example.com'};assert.equal((await h.send({type:'applyContinuation'})).ok,false);assert.equal((await h.send({type:'continue',key:'x'},{tab:{id:1},frameId:3})).ok,false);
 });
+
+const site = (url, id = 1) => ({tab: {id}, frameId: 0, url});
+test('editing keeps the timestamp, link and website', async () => {
+ const h=harness();await h.send({type:'save',title:'Frieren',episode:9,position:700,duration:1440},site('https://www.crunchyroll.com/watch/a'));
+ await h.send({type:'save',replaceKey:'frieren',title:'Frieren',season:1,episode:10});
+ const e=h.local.history.frieren;assert.equal(e.episode,10);assert.equal(e.position,700);assert.equal(e.duration,1440);assert.equal(e.host,'crunchyroll.com');assert.equal(e.url,'https://www.crunchyroll.com/watch/a');
+ assert.equal(h.local.episodes['frieren|s1|e9'],undefined);assert.equal(h.local.episodes['frieren|s1|e10'].position,700);
+});
+test('Forget also forgets what a wrong confirmation taught, and can be undone', async () => {
+ const h=harness(),url='https://www.example.com/watch/x';
+ await h.send({type:'save',title:'Frieren',episode:9});await h.send({type:'continue',key:'frieren'});
+ await h.send({type:'applyContinuation',identity:{title:'Other Show',episode:3,season:1}},site(url));
+ const removed=(await h.send({type:'forget',title:'Frieren'})).value;assert.deepEqual(h.local.titleAliases,{});
+ await h.send({type:'save',title:'Other Show',episode:4},site(url));assert.equal(h.local.history['other show'].episode,4);
+ await h.send({type:'restore',data:removed});assert.equal(h.local.history.frieren.episode,9);assert.equal(h.local.history['other show'].episode,4);
+});
+test('Wrong? renames the recorded episode and what follows', async () => {
+ const h=harness(),url='https://www.example.com/watch';
+ await h.send({type:'save',title:'Frieren Dub',episode:21,position:300,duration:1400},site(url));
+ await h.send({type:'correct',detected:{title:'Frieren Dub',season:1,episode:21},title:'Frieren',season:2,episode:1});
+ assert.deepEqual(Object.keys(h.local.history),['frieren']);assert.equal(h.local.history.frieren.position,300);
+ await h.send({type:'save',title:'Frieren Dub',episode:22},site(url));assert.equal(h.local.history.frieren.episode,2);assert.equal(h.local.history.frieren.season,2);
+});
+test('moving a website carries its episodes and speed across', async () => {
+ const h=harness();
+ await h.send({type:'save',title:'Naruto',episode:12,position:60},site('https://anikototv.to/watch/naruto/ep-12'));h.local['site:anikototv.to']={speed:1.5,mode:'desktop',speedUpdated:5};
+ const moved=await h.send({type:'moveSite',from:'anikototv.to'});assert.equal(moved.ok,true);
+ assert.equal(h.local.history.naruto.url,'https://example.com/watch/naruto/ep-12');assert.equal(h.local['site:example.com'].speed,1.5);
+ assert.equal((await h.send({type:'moveSite',from:'nothing.to'})).ok,false);
+ assert.equal((await h.send({type:'moveSite',from:'a.to'},site('https://example.com/'))).ok,false);
+});

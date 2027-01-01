@@ -52,6 +52,19 @@ function keys(entry) {
   return new Set(values.filter(value => value.length >= 2));
 }
 
+// Services that share a parent's address but aren't the parent. No id: use the site's own icon.
+const SEPARATE = [
+  ['docs.google.com', '/spreadsheets', 'google-sheets'],
+  ['docs.google.com', '/presentation', 'google-slides'],
+  ['docs.google.com', '', 'google-docs'],
+  ['cloud.google.com', '', ''],
+  ['colab.research.google.com', '', ''],
+  ['aistudio.google.com', '', ''],
+  ['aws.amazon.com', '', ''],
+  ['developer.mozilla.org', '', ''],
+  ['office.com', '', 'microsoft-365-copilot']
+];
+
 function siteHost(url) {
   try {
     return new URL(url).hostname.toLowerCase().replace(/^www\./, '') || null;
@@ -72,6 +85,8 @@ function unique(found) {
  */
 export function matchSite(catalog, url, label = '') {
   const host = siteHost(url || '');
+  const special = host && SEPARATE.find(([site, path]) => (host === site || host.endsWith(`.${site}`)) && (!path || new URL(url).pathname.startsWith(path)));
+  if (special) return catalog.find(entry => entry.id === special[2]) || null;
   if (host) {
     let best = null;
     let bestLen = -1;
@@ -224,15 +239,21 @@ export function publicUrl(value) {
 export function destination(query) {
   const text = String(query ?? '').trim();
   if (!text || text.length > 2000) return null;
-  if (/^[a-z][a-z0-9+.-]*:/i.test(text)) {
+  if (/^https?:\/\//i.test(text)) {
     const url = publicUrl(text);
-    return url ? { type: 'url', url } : null;
+    // An address carrying a login is neither opened nor sent to the search engine.
+    return url ? {type: 'url', url} : null;
   }
-  if (!/\s/.test(text) && /^[a-z0-9.-]+\.[a-z]{2,}(?::[0-9]{1,5})?(?:[/?#][^\s]*)?$/i.test(text)) {
-    const url = publicUrl(`https://${text}`);
-    if (url) return { type: 'url', url };
+  if (!/\s/.test(text)) {
+    // This computer and devices on the home network rarely have certificates.
+    const local = /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3})(?::\d{1,5})?(?:[/?#]\S*)?$/i.test(text);
+    if (local || /^[\p{L}\p{N}.-]+\.\p{L}{2,}(?::\d{1,5})?(?:[/?#]\S*)?$/u.test(text)) {
+      const url = publicUrl(`${local ? 'http' : 'https'}://${text}`);
+      if (url) return {type: 'url', url};
+    }
   }
-  return { type: 'search', text };
+  // Anything else, including "Re:Zero" and "site:example.com", is a search.
+  return {type: 'search', text};
 }
 
 export function flattenBookmarks(nodes) {
@@ -242,7 +263,7 @@ export function flattenBookmarks(nodes) {
   const rest = [];
   const walk = (node, into) => {
     if (!node || bar.length + rest.length > 400) return;
-    if (node.url) into.push({ title: node.title || '', url: node.url });
+    if (node.url) into.push({ id: node.id, title: node.title || '', url: node.url });
     if (Array.isArray(node.children)) for (const child of node.children) walk(child, into);
   };
   top.forEach((folder, index) => walk(folder, index === 0 ? bar : rest));
@@ -257,24 +278,66 @@ function hostKey(url) {
   }
 }
 
-export function collectSites(bookmarks, topSites, limits = {}) {
-  const bookmarkLimit = limits.bookmarkLimit ?? 12;
-  const topLimit = limits.topLimit ?? 8;
-  const seen = new Set();
-  const take = (items, limit) => {
-    const out = [];
-    for (const item of items || []) {
-      if (out.length >= limit) break;
-      const url = publicUrl(item?.url);
-      const host = hostKey(url);
-      if (!url || !host || seen.has(host)) continue;
-      seen.add(host);
-      const title = String(item.title || host).trim().slice(0, 120) || host;
-      out.push({ title, url, host });
-    }
-    return out;
+/** Every distinct bookmarked page, then top sites whose website isn't bookmarked. */
+export function collectSites(bookmarks, topSites, { topLimit = 6, hidden = {} } = {}) {
+  const pages = new Set();
+  const hosts = new Set();
+  const read = item => {
+    const url = publicUrl(item?.url);
+    const host = hostKey(url);
+    if (!url || !host) return null;
+    return { id: item.id, title: String(item.title || host).trim().slice(0, 120) || host, url, host };
   };
-  return { bookmarks: take(bookmarks, bookmarkLimit), topSites: take(topSites, topLimit) };
+  const saved = [];
+  for (const item of bookmarks || []) {
+    const site = read(item);
+    if (!site || pages.has(site.url)) continue;
+    pages.add(site.url);
+    hosts.add(site.host);
+    saved.push(site);
+  }
+  const counts = new Map();
+  for (const site of saved) counts.set(site.host, (counts.get(site.host) || 0) + 1);
+  for (const site of saved) site.shared = counts.get(site.host) > 1 && new URL(site.url).pathname !== '/';
+  const visited = [];
+  for (const item of topSites || []) {
+    if (visited.length >= topLimit) break;
+    const site = read(item);
+    if (!site || hosts.has(site.host) || hidden[site.host]) continue;
+    hosts.add(site.host);
+    visited.push(site);
+  }
+  return { bookmarks: saved, topSites: visited };
+}
+
+/** Last-watched shows for the home screen; an entry hidden there returns with its next episode. */
+export function continueRow(history, hidden = {}, limit = 4) {
+  return Object.values(history || {})
+    .filter(entry => entry?.title && publicUrl(entry.url) && hidden[entry.key] !== `${entry.season || 1}|${entry.episode}`)
+    .sort((a, b) => (Number(b.updated) || 0) - (Number(a.updated) || 0))
+    .slice(0, limit);
+}
+
+export function progressOf(entry) {
+  const duration = Number(entry.duration) || 0;
+  const position = Number(entry.position) || 0;
+  if (!(duration >= 60)) return { percent: 0, left: '' };
+  const minutes = Math.max(1, Math.round((duration - position) / 60));
+  return { percent: Math.min(100, Math.max(0, position / duration * 100)), left: `${minutes} min left` };
+}
+
+/** Matches while typing: names that start with the text first, then names that contain it. */
+export function suggest(query, sites, shows, limit = 6) {
+  const text = String(query ?? '').trim().toLowerCase();
+  if (text.length < 2) return [];
+  const found = [];
+  const add = (item, ...names) => {
+    const at = Math.min(...names.map(name => String(name || '').toLowerCase().indexOf(text)).map(n => n < 0 ? Infinity : n));
+    if (at !== Infinity) found.push({ ...item, rank: at === 0 ? 0 : 1 });
+  };
+  for (const show of shows) add({ type: 'show', label: show.title, show }, show.title);
+  for (const site of sites) add({ type: 'site', label: site.label, site }, site.label, site.host);
+  return found.sort((a, b) => a.rank - b.rank).slice(0, limit);
 }
 
 export function validBannerSize(width, height) {
@@ -295,4 +358,43 @@ export async function imageDecision(bytes, expectedHash, size) {
   if (hash !== expectedHash) return { ok: false, reason: 'hash' };
   if (!validBannerSize(size?.width, size?.height)) return { ok: false, reason: 'dimensions' };
   return { ok: true, hash };
+}
+
+/**
+ * A name the user typed wins. Otherwise use the short product name or hostname, except when
+ * several pages of one website are bookmarked and need their own names to be told apart.
+ */
+export function siteLabel(site, entry, names = {}) {
+  if (names[site.url]) return names[site.url];
+  if (site.shared && site.title) return site.title;
+  return entry?.name || site.host.replace(/^(?:www|web|m)\./, '');
+}
+
+export const TILE_GAP = 22;
+/**
+ * One even grid for the whole page: 2, 4 or 6 tiles across, every row complete.
+ * Fewer bookmarks than a full page pick the width that leaves the fewest open places.
+ */
+export function pageGrid(width, bookmarks, topSites = 0, expanded = false) {
+  const fits = Math.floor((width + TILE_GAP) / ((width < 600 ? 120 : 160) + TILE_GAP));
+  const widest = fits >= 6 ? 6 : fits >= 4 ? 4 : 2;
+  const limit = 12;
+  const open = columns => (columns - bookmarks % columns) % columns;
+  let columns = widest;
+  if (bookmarks > 0 && bookmarks <= limit && widest === 6 && open(4) < open(6)) columns = 4;
+  if (!bookmarks && topSites < 6 && widest === 6) columns = 4;
+  const shown = bookmarks > limit && !expanded ? limit : bookmarks;
+  return {
+    columns, shown,
+    more: bookmarks > limit,
+    open: shown ? (columns - shown % columns) % columns : 0,
+    // A part-filled row of top sites is left out; with no bookmarks, open places complete it.
+    topSites: bookmarks ? topSites - topSites % columns : topSites,
+    topOpen: bookmarks || !topSites ? 0 : (columns - topSites % columns) % columns
+  };
+}
+
+/** Continue cards span whole tiles: up to three across six, two across four, or a phone stack of three. */
+export function showCount(columns, available) {
+  return Math.min(available, columns === 4 ? 2 : 3);
 }

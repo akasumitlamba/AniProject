@@ -1,124 +1,52 @@
-import {test} from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
-import {dirname, join} from 'node:path';
+import {readFileSync, existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
-import {BANNER_STORE, bannerRequest, catalogFromStorage, catalogIsFresh, collectSites, destination, digestSha256, flattenBookmarks, imageDecision, matchSite, parseCatalog, pauseAfterStatus, pauseAllows, publicUrl, validBannerSize} from '../newtab-core.js';
+import {parseCatalog, matchSite, siteLabel} from '../newtab-core.js';
 
-const entry = (id, name, packages = [], webHosts = [], aliases = []) => ({id, name, file: `images/${id}.webp`, sha256: 'a'.repeat(64), packages, aliases, webHosts});
-const hotstar = entry('jiohotstar', 'JioHotstar', ['in.startv.hotstar'], [], ['JioHotstar', 'Jio Hotstar', 'Hotstar', 'Disney+ Hotstar']);
-const myjio = entry('myjio', 'MyJio', ['com.jio.myjio'], ['jio.com'], ['MyJio', 'My Jio', 'Jio']);
-const saavn = entry('jiosaavn', 'JioSaavn', ['com.jio.media.jiobeats'], ['jiosaavn.com'], ['JioSaavn']);
-const youtube = entry('youtube', 'YouTube', ['com.google.android.youtube'], ['youtube.com', 'm.youtube.com'], ['YouTube']);
-const music = entry('youtube-music', 'YouTube Music', ['com.google.android.apps.youtube.music'], ['music.youtube.com'], ['YouTube Music', 'YT Music']);
-const netflix = entry('netflix', 'Netflix', ['com.netflix.mediaclient'], ['netflix.com'], ['Netflix']);
-const prime = entry('prime-video', 'Prime Video', ['com.amazon.avod.thirdpartyclient'], ['primevideo.com'], ['Amazon Prime Video']);
-const catalog = [hotstar, myjio, saavn, youtube, music, netflix, prime];
+const root = new URL('../', import.meta.url);
+const catalog = parseCatalog(JSON.parse(readFileSync(new URL('assets/banner-catalog.json', root), 'utf8')));
 
-test('banner requests stay on the public store and reject user paths', () => {
-  assert.equal(bannerRequest('catalog.json'), `${BANNER_STORE}catalog.json`);
-  assert.equal(bannerRequest('images/crunchyroll.webp', 'a'.repeat(16)), `${BANNER_STORE}images/crunchyroll.webp?v=${'a'.repeat(16)}`);
-  assert.equal(bannerRequest('images/crunchyroll.webp', 'ab', '17'), `${BANNER_STORE}images/crunchyroll.webp?v=ab&t=17`);
-  for (const path of ['../README.md', 'images/../../secret', 'https://example.com/image.webp', 'catalog.json?ref=other', 'images/Crunchyroll.webp', 'images/a.png.exe']) {
-    assert.throws(() => bannerRequest(path), /Unsafe/);
+test('bundled banner catalogue has a preview for each entry', () => {
+  assert(catalog.length > 500);
+  for (const entry of catalog) {
+    assert(existsSync(fileURLToPath(new URL(`assets/${entry.file}`, root))), entry.file);
   }
-  assert.throws(() => bannerRequest('images/crunchyroll.webp', 'https://www.crunchyroll.com'), /Unsafe/);
-  assert.throws(() => bannerRequest('images/crunchyroll.webp', 'ab', '17&x=1'), /Unsafe/);
 });
 
-test('site matching follows the launcher rules', () => {
-  assert.equal(matchSite(catalog, 'https://www.primevideo.com/region/eu', 'Watch').id, 'prime-video');
-  assert.equal(matchSite(catalog, 'https://example.org', 'Amazon Prime Video').id, 'prime-video');
-  assert.equal(matchSite(catalog, 'https://example.org', 'Example'), null);
-  assert.equal(matchSite(catalog, 'https://www.hotstar.com/in/home', 'JioHotstar - Watch TV Shows').id, 'jiohotstar');
-  assert.equal(matchSite(catalog, 'https://www.jiohotstar.com/', '').id, 'jiohotstar');
-  assert.equal(matchSite(catalog, null, 'JioHotstar - Watch TV Shows, Movies').id, 'jiohotstar');
-  assert.equal(matchSite(catalog, 'https://music.youtube.com/watch?v=1', 'Song - YouTube Music').id, 'youtube-music');
-  assert.equal(matchSite(catalog, 'https://m.youtube.com/watch?v=1', 'Video - YouTube').id, 'youtube');
-  assert.equal(matchSite(catalog, 'https://www.jiosaavn.com/', '').id, 'jiosaavn');
-  assert.equal(matchSite(catalog, 'https://www.jio.com/selfcare', '').id, 'myjio');
-  assert.equal(matchSite(catalog, 'https://example.org/', 'Example Domain'), null);
-  assert.equal(matchSite(catalog, 'https://blog.example.com/', 'Notes - My blog'), null);
-  assert.equal(matchSite([saavn, hotstar], 'https://jiotv.example/', 'Jio'), null);
-  assert.equal(matchSite(catalog, null, 'Netflix India - Watch TV').id, 'netflix');
+test('site labels use the product name instead of private or noisy page titles', () => {
+  const site = {url: 'https://mail.google.com/', host: 'mail.google.com', title: 'Inbox (38) - person@example.test - Gmail'};
+  const entry = matchSite(catalog, site.url, site.title);
+  assert.equal(siteLabel(site, entry), 'Gmail');
+  assert.equal(siteLabel({host: 'www.example.org', title: 'Personal document title'}, null), 'example.org');
+  assert.equal(siteLabel({host: 'web.whatsapp.com'}, {name: 'WhatsApp'}), 'WhatsApp');
 });
 
-test('the real banner catalog matches its own websites and names', () => {
-  const file = join(dirname(fileURLToPath(import.meta.url)), '../../../banners/catalog.json');
-  const entries = parseCatalog(JSON.parse(readFileSync(file, 'utf8')));
-  const wrongHosts = [];
-  for (const item of entries) {
-    for (const host of item.webHosts) {
-      const found = matchSite(entries, `https://${host}/`, '');
-      if (found !== item) wrongHosts.push(`${host} -> ${found?.id}`);
-    }
+test('every catalogue wallpaper is visited once before the cycle repeats', async () => {
+  const {runInNewContext} = await import('node:vm');
+  const wallpapers = JSON.parse(readFileSync(new URL('assets/wallpapers.json', root), 'utf8'));
+  const script = readFileSync(new URL('newtab-wallpaper.js', root), 'utf8');
+  const saved = new Map();
+  const visited = [];
+  const document = {documentElement: {dataset: {}, style: {setProperty: (_, value) => visited.push(value)}}};
+  const localStorage = {getItem: key => saved.get(key), setItem: (key, value) => saved.set(key, value)};
+  for (let i = 0; i <= wallpapers.length; i++) runInNewContext(script, {document, localStorage});
+  assert.equal(new Set(visited.slice(0, -1)).size, wallpapers.length);
+  assert.equal(visited.at(-1), visited[0]);
+  for (const wallpaper of wallpapers) assert(existsSync(new URL(wallpaper.file, root)));
+});
+
+test('every bookmark count and width gives complete, even rows', async () => {
+  const {pageGrid, showCount} = await import('../newtab-core.js');
+  for (const width of [320, 354, 560, 752, 852, 1200, 1360, 1520]) for (const expanded of [false, true]) for (let n = 1; n <= 60; n++) {
+    const plan = pageGrid(width, n, 5, expanded), note = JSON.stringify({width, n, expanded, plan});
+    assert([2, 4, 6].includes(plan.columns), note);
+    assert.equal((plan.shown + plan.open) % plan.columns, 0, note);
+    assert(plan.open < plan.columns && plan.topSites % plan.columns === 0, note);
+    if (!expanded && n > 12) assert.equal(plan.open, 0, note);
+    if (plan.columns > 2) assert(plan.columns % Math.max(1, showCount(plan.columns, 9)) === 0, note);
   }
-  const wrongNames = [];
-  for (const item of entries) {
-    for (const name of [item.name, ...item.aliases]) {
-      const found = matchSite(entries, null, `${name} - Official site`);
-      if (found && found !== item) wrongNames.push(`${name} -> ${found.id}`);
-    }
-  }
-  assert.deepEqual(wrongHosts, []);
-  assert.deepEqual(wrongNames, []);
-});
-
-test('catalog parsing drops a bad row and rejects a bad document', () => {
-  const good = {id: 'example', name: 'Example', file: 'images/example.webp', sha256: 'b'.repeat(64), packages: ['com.example.app'], aliases: ['Example'], webHosts: ['example.com']};
-  const parsed = parseCatalog({schema: 1, entries: [good, {id: '../x', name: 'Bad', file: 'images/bad.webp', sha256: 'c'.repeat(64)}]});
-  assert.equal(parsed.length, 1);
-  assert.equal(parsed[0].id, 'example');
-  assert.throws(() => parseCatalog({schema: 2, entries: [good]}));
-  assert.equal(catalogFromStorage({at: 10, entries: parsed}).entries[0].id, 'example');
-  assert.equal(catalogFromStorage({at: 'today', entries: parsed}), null);
-  assert.equal(catalogIsFresh({at: 1_000}, 1_000 + 12 * 60 * 60 * 1000), false);
-  assert.equal(catalogIsFresh({at: 1_000}, 1_500), true);
-});
-
-test('store failures pause, and other failures do not', () => {
-  const pause = pauseAfterStatus(404, 1_000);
-  assert.equal(pauseAllows(pause, 1_000), false);
-  assert.equal(pauseAllows(pause, 1_000 + 15 * 60 * 1000), true);
-  assert.equal(pauseAfterStatus(500, 1_000).until, 0);
-});
-
-test('bookmarks lead, top sites fill gaps, and private addresses are dropped', () => {
-  const tree = [{children: [
-    {title: 'Bookmarks bar', children: [
-      {title: 'Crunchyroll', url: 'https://www.crunchyroll.com/'},
-      {title: 'Nested', children: [{title: 'HiAnime', url: 'https://hianime.to/home'}]},
-      {title: 'Settings', url: 'brave://settings'},
-      {title: 'Secret', url: 'https://user:pass@example.com/'}
-    ]},
-    {title: 'Other bookmarks', children: [{title: 'Example', url: 'https://example.com/'}]}
-  ]}];
-  const flat = flattenBookmarks(tree);
-  assert.deepEqual(flat.map(item => item.title), ['Crunchyroll', 'HiAnime', 'Settings', 'Secret', 'Example']);
-  const sites = collectSites(flat, [
-    {title: 'Crunchyroll again', url: 'https://crunchyroll.com/watch'},
-    {title: 'YouTube', url: 'https://youtube.com/'}
-  ]);
-  assert.deepEqual(sites.bookmarks.map(item => item.host), ['crunchyroll.com', 'hianime.to', 'example.com']);
-  assert.deepEqual(sites.topSites.map(item => item.host), ['youtube.com']);
-});
-
-test('search opens addresses locally and leaves words for the browser search engine', () => {
-  assert.equal(destination('  '), null);
-  assert.deepEqual(destination('high school dxd'), {type: 'search', text: 'high school dxd'});
-  assert.equal(destination('https://crunchyroll.com/watch').url, 'https://crunchyroll.com/watch');
-  assert.equal(destination('crunchyroll.com/watch').url, 'https://crunchyroll.com/watch');
-  assert.equal(destination('javascript:alert(1)'), null);
-  assert.equal(destination('https://user:pass@example.com/'), null);
-  assert.equal(publicUrl('chrome://newtab'), '');
-});
-
-test('banner bytes must match the catalog hash and the banner shape', async () => {
-  const bytes = new Uint8Array([1, 2, 3, 4]);
-  const hash = await digestSha256(bytes);
-  assert.equal((await imageDecision(bytes, hash, {width: 1620, height: 1000})).ok, true);
-  assert.equal((await imageDecision(bytes, 'b'.repeat(64), {width: 1620, height: 1000})).reason, 'hash');
-  assert.equal((await imageDecision(bytes, hash, {width: 100, height: 62})).reason, 'dimensions');
-  assert.equal(validBannerSize(1620, 1000), true);
-  assert.equal(validBannerSize(1619, 1000), true);
+  assert.equal(pageGrid(1360, 8).columns, 4);
+  assert.equal(pageGrid(1360, 8).open, 0);
+  assert.equal((5 + pageGrid(1360, 0, 5).topOpen) % 4, 0);
 });

@@ -4,30 +4,99 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>New Tab</title>
+  <link rel="icon" href="icons/32.png" type="image/png">
+  <script src="newtab-wallpaper.js"></script>
+  <link rel="preload" href="assets/archivo.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="newtab.css">
 </head>
 <body>
-<main>
-  <header>
-    <img src="icons/48.png" width="28" height="28" alt="">
-    <h1>AniBrave</h1>
+  <div class="wallpaper" aria-hidden="true"></div>
+  <header class="masthead">
+    <span class="brand"><img src="icons/48.png" width="28" height="28" alt="">AniBrave</span>
+    <button type="button" id="add-site" aria-label="Add website" title="Add website" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add</span></button>
+    <button type="button" id="customise" aria-label="Customise home screen" title="Customise"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h8m6 0h2M4 16h2m6 0h8"/><circle cx="15" cy="8" r="2.6"/><circle cx="9" cy="16" r="2.6"/></svg></button>
   </header>
-  <form id="search" role="search">
-    <label class="sr" for="query">Search</label>
-    <input id="query" type="search" placeholder="Search or type an address" autocomplete="off" spellcheck="false" enterkeyhint="search" maxlength="2000">
-    <button type="submit">Search</button>
-  </form>
-  <section id="bookmarks" hidden>
-    <h2>Bookmarks</h2>
-    <ul class="grid"></ul>
-  </section>
-  <section id="top-sites" hidden>
-    <h2>Top sites</h2>
-    <ul class="grid"></ul>
-  </section>
-  <p id="empty">Bookmarks and top sites will show up here.</p>
-  <p id="status" role="status"></p>
-</main>
-<script src="newtab.js" type="module"></script>
+  <main>
+    <form id="search" role="search">
+      <svg class="search-symbol" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.6"/><path d="m16 16 4.2 4.2"/></svg>
+      <label class="sr" for="query">Search or enter an address</label>
+      <input id="query" type="search" role="combobox" aria-expanded="false" aria-controls="suggestions" aria-autocomplete="list" placeholder="Search or enter an address" autocomplete="off" spellcheck="false" enterkeyhint="search" maxlength="2000">
+      <button type="submit" aria-label="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+      <ul id="suggestions" role="listbox" aria-label="Suggestions" hidden></ul>
+    </form>
+    <section id="continue" hidden>
+      <header class="section-heading"><h1>Continue watching</h1><span class="heading-actions"><button type="button" id="hide-continue">Hide</button><a href="library.html">All history</a></span></header>
+      <ul class="shows"></ul>
+    </section>
+    <div class="sites" aria-busy="true">
+      <section id="bookmarks" hidden>
+        <header class="section-heading"><h1>Bookmarks</h1><button type="button" id="show-all" hidden></button></header>
+        <ul class="grid"></ul>
+      </section>
+      <section id="top-sites" hidden>
+        <h1>Top sites</h1>
+        <ul class="grid"></ul>
+      </section>
+      <p id="empty" hidden>Save bookmarks or visit a few sites to keep them here.</p>
+    </div>
+    <p id="status" role="status"></p>
+  </main>
+  <dialog id="add-site-dialog" aria-labelledby="add-site-title">
+    <form id="add-site-form">
+      <header class="editor-heading"><h2 id="add-site-title">Add a website</h2><button type="button" id="close-add-site" aria-label="Close add website">×</button></header>
+      <label for="site-name">Name</label>
+      <input id="site-name" type="text" placeholder="Website name" maxlength="120" required autocomplete="off">
+      <label for="site-address">Website address</label>
+      <input id="site-address" type="text" inputmode="url" placeholder="example.com" maxlength="2000" required autocomplete="off" spellcheck="false" aria-describedby="add-site-status">
+      <p id="add-site-status" role="status"></p>
+      <button type="submit" id="save-site">Add bookmark</button>
+    </form>
+  </dialog>
+  <dialog id="banner-editor" aria-labelledby="editor-title">
+    <header class="editor-heading"><h2 id="editor-title">Edit banners</h2><button type="button" id="close-editor" aria-label="Close banner editor">×</button></header>
+    <label class="editor-site-label" for="edit-site">Website</label>
+    <select id="edit-site"></select>
+    <img id="edit-preview" alt="Selected website banner" hidden>
+    <div class="editor-actions">
+      <button type="button" id="choose-image">Choose image</button>
+      <input id="banner-file" type="file" accept="image/png,image/jpeg,image/webp" class="sr">
+      <button type="button" id="copy-prompt">Copy image prompt</button>
+      <button type="button" id="reset-banner">Use original</button>
+    </div>
+    <label class="editor-site-label" for="banner-search">Banner store</label>
+    <input id="banner-search" type="search" placeholder="Find a banner…" autocomplete="off">
+    <div class="editor-results" id="banner-results"></div>
+    <p id="editor-status" role="status"></p>
+  </dialog>
+  <dialog id="wallpaper-editor" aria-labelledby="wallpaper-title">
+    <header class="editor-heading"><h2 id="wallpaper-title">Customise home screen</h2><button type="button" class="close" aria-label="Close customise">×</button></header>
+    <label class="switch-row" for="show-continue"><span>Show Continue watching</span><input type="checkbox" role="switch" id="show-continue"></label>
+    <div class="switch-row"><span>Website banners</span><button type="button" id="edit-banners">Edit banners</button></div>
+    <div class="wallpaper-row"><label for="wallpaper-mode">Wallpaper</label><a class="wallpaper-credit" id="wallpaper-link" href="https://github.com/akasumitlamba/AniProject/tree/main/banners/wallpapers" target="_blank" rel="noopener">Wallpapers</a></div>
+    <select id="wallpaper-mode">
+      <option value="">Change every new tab</option>
+      <option value="daily">Change every day</option>
+      <option value="keep">Keep this one</option>
+      <option value="own" hidden>Your picture</option>
+    </select>
+    <div class="editor-actions"><button type="button" id="next-wallpaper">Next wallpaper</button><button type="button" id="own-wallpaper">Use my own picture</button><input id="wallpaper-file" type="file" accept="image/png,image/jpeg,image/webp" class="sr" tabindex="-1" aria-label="Wallpaper picture"></div>
+    <p id="wallpaper-status" role="status"></p>
+    <div class="editor-results" id="wallpaper-results"></div>
+  </dialog>
+  <dialog id="rename-dialog" aria-labelledby="rename-title">
+    <form id="rename-form">
+      <header class="editor-heading"><h2 id="rename-title">Rename</h2><button type="button" class="close" aria-label="Close rename">×</button></header>
+      <label for="rename-name">Name on the home screen</label>
+      <input id="rename-name" type="text" maxlength="120" autocomplete="off">
+      <button type="submit">Save name</button>
+    </form>
+  </dialog>
+  <div id="tile-menu" role="menu" aria-label="Website options" popover>
+    <button type="button" role="menuitem" data-action="tab">Open in new tab</button>
+    <button type="button" role="menuitem" data-action="rename">Rename</button>
+    <button type="button" role="menuitem" data-action="banner">Change banner</button>
+    <button type="button" role="menuitem" data-action="remove">Remove bookmark</button>
+  </div>
+  <script src="newtab.js" type="module"></script>
 </body>
 </html>

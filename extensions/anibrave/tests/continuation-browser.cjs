@@ -3,7 +3,7 @@ const path=require('path'),fs=require('fs'),os=require('os'),assert=require('ass
 (async()=>{
  const profile=fs.mkdtempSync(path.join(os.tmpdir(),'ani-continue-'));
  const extension=path.resolve(__dirname,'..');
- const fixture=path.join(profile,'fixture.webm');require('child_process').execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','color=c=black:s=320x180:r=1','-t','600','-c:v','libvpx','-an',fixture]);
+ const fixture=path.join(profile,'fixture.webm');require('child_process').execFileSync(process.env.FFMPEG||'ffmpeg',['-v','error','-f','lavfi','-i','color=c=black:s=320x180:r=1','-t','600','-c:v','libvpx','-an',fixture]);
  const context=await chromium.launchPersistentContext(profile,{executablePath:process.env.BRAVE_BINARY||'/usr/bin/brave-browser',headless:true,args:[`--disable-extensions-except=${extension}`,`--load-extension=${extension}`,'--no-sandbox']});
  context.setDefaultTimeout(15000);context.on('page',p=>p.on('pageerror',e=>console.log('PAGEERROR',e.message)));
  try{
@@ -16,6 +16,8 @@ const path=require('path'),fs=require('fs'),os=require('os'),assert=require('ass
    await route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width">'+html});
   });
   const worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker');
+  // Written straight to storage, so let the first-run upgrade finish first.
+  await worker.evaluate(async()=>{while((await chrome.storage.local.get('memoryVersion')).memoryVersion!==2)await new Promise(done=>setTimeout(done,20));});
   await worker.evaluate(async()=>chrome.storage.local.set({history:{'high school dxd':{key:'high school dxd',title:'High School DxD',season:2,episode:5,position:313,speed:1.5,host:'anikototv.to',url:'https://anikototv.to/watch/dxd/ep-5',updated:Date.now()}}}));
   const page=await context.newPage();const cdp=await context.newCDPSession(page);
   async function clickClosed(text){
@@ -27,7 +29,7 @@ const path=require('path'),fs=require('fs'),os=require('os'),assert=require('ass
   await page.goto('https://www.crunchyroll.com/');await page.waitForSelector('#anibrave-memory-card');
   await clickClosed('Continue here');
   await page.waitForURL('https://www.crunchyroll.com/watch/episode5');
-  try{await page.waitForFunction(()=>document.querySelector('video')?.currentTime===313);}catch(e){console.log('Resume failure',await page.evaluate(()=>({url:location.href,time:document.querySelector('video')?.currentTime,duration:document.querySelector('video')?.duration,ready:document.querySelector('video')?.readyState})),await worker.evaluate(async()=>chrome.storage.session.get(null)));throw e;}
+  try{await page.waitForFunction(()=>document.querySelector('video')?.currentTime===308);}catch(e){console.log('Resume failure',await page.evaluate(()=>({url:location.href,time:document.querySelector('video')?.currentTime,duration:document.querySelector('video')?.duration,ready:document.querySelector('video')?.readyState})),await worker.evaluate(async()=>chrome.storage.session.get(null)));throw e;}
   await page.waitForFunction(()=>document.querySelector('video')?.playbackRate===1.5);
   const tabs=await worker.evaluate(async()=>(await chrome.tabs.query({})).filter(t=>t.url?.includes('episode5')));const tabId=tabs[0].id;
   assert.ok(await worker.evaluate(async id=>(await chrome.storage.session.get('continue:'+id))['continue:'+id].applied,tabId));
@@ -37,7 +39,7 @@ const path=require('path'),fs=require('fs'),os=require('os'),assert=require('ass
   await page.goForward();await page.waitForURL('https://www.crunchyroll.com/watch/episode5');
   await page.waitForFunction(()=>document.querySelector('video')?.playbackRate===1.5);
   // The card survives search + series + episode navigation; Done dismisses persistently.
-  await page.waitForSelector('#anibrave-memory-card');await page.screenshot({path:path.resolve(__dirname,'../../../.tools/anibrave-continuation.png')});await clickClosed('Done');await page.waitForFunction(()=>!document.querySelector('#anibrave-memory-card'));
+  await page.waitForSelector('#anibrave-memory-card');await clickClosed('Done');await page.waitForFunction(()=>!document.querySelector('#anibrave-memory-card'));
   await page.goto('https://www.crunchyroll.com/');await page.waitForTimeout(2200);assert.equal(await page.locator('#anibrave-memory-card').count(),0);
   // A different episode is a new reminder, not blocked by the old dismissal.
   await worker.evaluate(async()=>{const {history}=await chrome.storage.local.get('history');history['high school dxd'].episode=6;await chrome.storage.local.set({history});});

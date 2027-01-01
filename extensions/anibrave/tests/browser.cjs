@@ -117,11 +117,11 @@ const path=require('path'),fs=require('fs'),os=require('os'),assert=require('ass
  await page.waitForTimeout(650);await siteRate(page,1.25,false,true);await settled(1.25);
  await page.evaluate(()=>{document.querySelector('#shadow-player').remove();document.querySelector('iframe').remove();});
  // Editing the title replaces the old entry; forgetting removes the on-page card too.
- await popup.locator('#memory').evaluate(el=>el.open=true);await popup.getByRole('button',{name:'Edit',exact:true}).first().click();await popup.locator('#title').fill('Renamed Series');await popup.getByRole('button',{name:'Save',exact:true}).click();
+ await popup.locator('#memory > details').evaluate(el=>el.open=true);await popup.getByRole('button',{name:'Edit',exact:true}).first().click();await popup.locator('#title').fill('Renamed Series');await popup.getByRole('button',{name:'Save',exact:true}).click();
  await popup.waitForFunction(()=>document.querySelector('#history').textContent.includes('Renamed Series'));
  assert.equal(await worker.evaluate(async()=>Object.keys((await chrome.storage.local.get('history')).history).length),1);
  await popup.getByRole('button',{name:'Forget',exact:true}).first().click();await page.waitForFunction(()=>!document.querySelector('#anibrave-memory-card'));
- await popup.locator('#memory').evaluate(el=>el.open=false);
+ await popup.locator('#memory > details').evaluate(el=>el.open=false);
  await Promise.all([page.waitForEvent('load'),popup.locator('#mode').selectOption('mobile')]);await page.waitForFunction(()=>navigator.userAgent.includes('Mobile'));console.log('Initial mobile metrics',await page.evaluate(()=>({inner:innerWidth,layout:document.documentElement.clientWidth,screen:screen.width,touch:navigator.maxTouchPoints,body:document.body.clientWidth,visual:visualViewport.width,scale:visualViewport.scale,mode:document.compatMode,video:document.querySelector('video')?.clientWidth})));await page.waitForFunction(()=>document.documentElement.clientWidth===412 && navigator.maxTouchPoints===1);
  console.log('Mobile viewport:',await page.evaluate(()=>({inner:innerWidth,layout:document.documentElement.clientWidth,screen:screen.width})));
 

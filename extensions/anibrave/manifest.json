@@ -11,7 +11,9 @@
     "debugger",
     "bookmarks",
     "topSites",
-    "search"
+    "search",
+    "favicon",
+    "unlimitedStorage"
   ],
   "host_permissions": [
     "http://*/*",
@@ -46,6 +48,7 @@
         "https://*/*"
       ],
       "js": [
+        "sites.js",
         "continuation.js",
         "content.js"
       ],
@@ -66,5 +69,31 @@
       "match_origin_as_fallback": true,
       "world": "MAIN"
     }
-  ]
+  ],
+  "commands": {
+    "speed-up": {
+      "suggested_key": {
+        "default": "Alt+Period"
+      },
+      "description": "Faster playback on this site"
+    },
+    "speed-down": {
+      "suggested_key": {
+        "default": "Alt+Comma"
+      },
+      "description": "Slower playback on this site"
+    },
+    "speed-reset": {
+      "suggested_key": {
+        "default": "Alt+0"
+      },
+      "description": "Normal playback speed"
+    },
+    "skip-intro": {
+      "suggested_key": {
+        "default": "Alt+Shift+Right"
+      },
+      "description": "Skip ahead 85 seconds (intro)"
+    }
+  }
 }
